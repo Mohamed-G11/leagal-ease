@@ -1,0 +1,6 @@
+outs:
+- md5: c42b12ac3c863048825ea7346de42001.dir
+  size: 21648333
+  nfiles: 62
+  hash: md5
+  path: sprint4-official-laws
