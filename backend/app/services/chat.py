@@ -5,6 +5,7 @@ import time
 
 from groq import GroqError
 from qdrant_client.http.exceptions import ApiException as QdrantApiException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import tracing
@@ -51,6 +52,10 @@ def save_message(db: Session, conversation_id: int, role: MessageRole, content: 
     db.add(msg)
     db.flush()
     message_id = msg.id
+    # The history list is sorted by last activity: adding a message does not touch the conversation by itself
+    db.query(ChatConversation).filter(ChatConversation.id == conversation_id).update(
+        {ChatConversation.updated_at: func.now()}, synchronize_session=False
+    )
     db.commit()  # also releases the connection while the pipeline runs
     return message_id
 

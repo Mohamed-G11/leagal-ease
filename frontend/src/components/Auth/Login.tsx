@@ -2,7 +2,7 @@
 // Theme: Crème + Rouge tunisien — Cover: architecture tunisienne / Tunis by night
 import { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import type { ApiError } from '../../types/errors';
 
 const STYLE = `
@@ -377,7 +377,11 @@ const COVERS = [
 export default function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [error,    setError]    = useState('');
+  const [searchParams] = useSearchParams();
+  // The chat sends the user here when the 30 minute login has ended
+  const [error,    setError]    = useState(
+    searchParams.has('expired') ? 'Your session has expired. Please sign in again.' : '',
+  );
   const [loading,  setLoading]  = useState(false);
   const [imgIdx,   setImgIdx]   = useState(0);
   const { login }  = useAuth();

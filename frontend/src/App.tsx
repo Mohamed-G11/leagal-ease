@@ -12,6 +12,7 @@ import ProtectedRoute from './pages/ProtectedRoute';
 import Home from './pages/Home';
 import AIChatWidget from './components/AI/AIChatWidget';
 import Team from './pages/Team';
+import Chat from './pages/Chat';
 
 
 function ProtectedAI() {
@@ -37,6 +38,8 @@ function App() {
           <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
           <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
           <Route path="/team" element={<ProtectedRoute><Team /></ProtectedRoute>}/>
+          {/* The floating widget is not shown here: this page is the full chat */}
+          <Route path="/chat/:conversationId?" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
         </Routes>
         <ProtectedAI />
       </AuthProvider>
