@@ -3,7 +3,20 @@ export default {
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
   theme: {
     extend: {
+      // The browser takes each letter from the first font that has it: Latin from Inter, Arabic from Noto
+      fontFamily: {
+        app: ['Inter', '"Noto Sans Arabic"', 'sans-serif'],
+      },
       colors: {
+        // The app's palette (see the CSS variables of the navigation bar)
+        navy: { DEFAULT: '#1C2B4A', light: '#253560' },
+        brand: '#C8102E',
+        cream: '#FAF9F7',
+        surface: '#F5F4F1',
+        line: '#E8E5DF',
+        ink: '#1A1916',
+        muted: '#6A6865',
+        soft: '#8A8884',
         primary: {
           50: '#f0f9ff',
           100: '#e0f2fe',

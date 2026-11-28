@@ -1,6 +1,7 @@
 // src/components/Layout/Navbar.tsx
 // Theme: Crème + Navy + Rouge tunisien — cohérent avec Dashboard/Login/Home
 import { Link, useLocation } from 'react-router-dom';
+import { FiMessageSquare } from 'react-icons/fi';
 import { useAuth } from '../../contexts/AuthContext';
 import NotificationBell from '../Notifications/NotificationBell';
 
@@ -113,6 +114,14 @@ const STYLE = `
     .nb-link span { display: none; }
     .nb-profile-name { display: none; }
   }
+
+  @media (max-width: 480px) {
+    .navbar { padding: 0 10px; }
+    .nb-logo { font-size: 17px; }
+    .nb-logo-flag, .nb-divider { display: none; }
+    .nb-link { padding: 7px 8px; }
+    .nb-logout { padding: 7px 8px; font-size: 0; gap: 0; }
+  }
 `;
 
 export default function Navbar() {
@@ -161,6 +170,12 @@ export default function Navbar() {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/>
                 </svg>
                 <span>My Procedures</span>
+              </Link>
+
+              <Link to="/chat" className={location.pathname.startsWith('/chat') ? 'nb-link active' : 'nb-link'}
+                    aria-label="Chat">
+                <FiMessageSquare size={13} />
+                <span>Chat</span>
               </Link>
 
               {isAdmin && (

@@ -13,8 +13,9 @@ University capstone project, AI Engineering course.
 - **Cited answers.** Each answer lists its sources (document, page, quoted passage), and abstains rather than guess.
 - **Retrieval experiments** selected by config: E0 dense, E1 hybrid (dense + BM25, the default), E2 advanced
   (query rewriting, reranking, compression). E3 (agentic graph) is planned.
-- **Chat widget** with citations, a confidence line, thumbs up/down and conversation history. A separate welcome bot
-  answers visitors who have no account.
+- **Chat page** (`/chat`) with conversation history (search, rename, delete), citations, a confidence line, thumbs
+  up/down, and right-to-left Arabic. A floating widget on other pages shares the conversations, and a separate
+  welcome bot answers visitors who have no account.
 - **Procedure tracking:** step-by-step timelines, deadlines and reminders, document uploads, teammates, admin pages.
 - **Model registry:** the API serves the `champion` pipeline from MLflow and switches without a redeploy.
 - **Operations:** request log, user feedback, Prometheus metrics, Grafana dashboard, Langfuse traces, CI and image
@@ -133,9 +134,11 @@ Everything is read from `.env` at run time; it is never committed or copied into
 
 Swagger UI is at `http://localhost:8000/docs`. The chat endpoints need a login token.
 
-- `POST /api/v1/chat` returns the whole answer as JSON, with citations (used by the chat widget). Each citation has
+- `POST /api/v1/chat` returns the whole answer as JSON, with citations (used by the chat page and widget). Each citation has
   a `number`: the `[n]` that refers to it in the answer text, or `null` when unknown.
 - `POST /api/v1/ai/chat/stream` sends the answer as server-sent events.
+- `GET /api/v1/ai/conversations?limit=` lists the user's conversations, most recently used first (20 by default,
+  100 at most). `GET`, `PATCH` (title) and `DELETE` act on one of them.
 - `POST /api/v1/ai/feedback` rates an answer: send `rating` (`up` or `down`) and the `message_id` of the answer.
 - `POST /api/v1/ai/chat/public` is the welcome bot: no login, 10 requests per minute per address.
 
@@ -322,8 +325,8 @@ Component notes: [E0](docs/README_E0.md), [E1](docs/README_E1.md), [E2](docs/REA
 - Anything sent to Langfuse is not erased when a conversation is deleted.
 
 **Platform**
-- The chat widget and the welcome bot call `http://127.0.0.1:8000`, whatever `VITE_API_URL` says: the web app only
-  works on the machine that runs the API.
+- The welcome bot calls `http://127.0.0.1:8000`, whatever `VITE_API_URL` says, so it only works on the machine that
+  runs the API.
 - One API process: the rate limit and the loaded model are per process.
 - With Qdrant in local mode (no `QDRANT_URL`), the served model cannot be switched without a restart.
-- Ratings given earlier are not shown again when a conversation is reopened.
+- The chat page lists at most 100 conversations, and searches their titles only.

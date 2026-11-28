@@ -8,12 +8,13 @@ from typing import Literal
 
 import anyio
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from slowapi import Limiter
 from slowapi.util import get_remote_address
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import tracing
@@ -22,7 +23,8 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.core.errors import ERROR_RESPONSES, APIError, ErrorResponse
-from app.models.chat import ChatConversation
+from app.models.analytics import AIFeedback
+from app.models.chat import ChatConversation, ChatMessage
 from app.models.user import User
 from app.schemas.chat import MAX_MESSAGE_LENGTH, ChatOut
 from app.services.chat import ask, record_public_request
@@ -223,6 +225,12 @@ class ChatRequest(BaseModel):
 class StreamChatRequest(ChatRequest):
     message: str = Field(max_length=MAX_MESSAGE_LENGTH)
 
+class RenameConversation(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    title: str = Field(min_length=1, max_length=200)
+
+
 class PublicMessage(BaseModel):
     role:    Literal["user", "assistant"]  # never "system": visitors must not replace the instructions
     content: str
@@ -415,14 +423,23 @@ def chat_stream(
 
 @router.get("/conversations")
 async def get_conversations(
+    limit: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    """The user's conversations, the most recently used first."""
     convs = (
         db.query(ChatConversation)
         .filter(ChatConversation.user_id == current_user.id)
-        .order_by(ChatConversation.updated_at.desc())
-        .limit(20)
+        .order_by(ChatConversation.updated_at.desc(), ChatConversation.id.desc())
+        .limit(limit)
+        .all()
+    )
+    # One query for all the counts, instead of loading every message of every conversation
+    counts = dict(
+        db.query(ChatMessage.conversation_id, func.count(ChatMessage.id))
+        .filter(ChatMessage.conversation_id.in_([c.id for c in convs]))
+        .group_by(ChatMessage.conversation_id)
         .all()
     )
     return [
@@ -431,7 +448,7 @@ async def get_conversations(
             "title":         c.title or "Untitled",
             "lang":          c.lang,
             "created_at":    c.created_at.isoformat() if c.created_at else "",
-            "message_count": len(c.messages),
+            "message_count": counts.get(c.id, 0),
         }
         for c in convs
     ]
@@ -449,6 +466,14 @@ async def get_conversation(
     ).first()
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    # The user's latest rating of each answer, so that it stays visible when the conversation is reopened
+    ratings = dict(
+        db.query(AIFeedback.message_id, AIFeedback.rating)
+        .filter(AIFeedback.user_id == current_user.id,
+                AIFeedback.message_id.in_([m.id for m in conv.messages]))
+        .order_by(AIFeedback.id)
+        .all()
+    )
     return {
         "id":         conv.id,
         "title":      conv.title or "Untitled",
@@ -463,11 +488,32 @@ async def get_conversation(
                 "error_code": m.error_code,
                 "citations":  m.citations or [],
                 "confidence": m.confidence,
+                "feedback":   ratings.get(m.id),
                 "created_at": m.created_at.isoformat() if m.created_at else "",
             }
             for m in conv.messages
         ],
     }
+
+
+@router.patch("/conversations/{conversation_id}")
+async def rename_conversation(
+    conversation_id: int,
+    req: RenameConversation,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    renamed = (
+        db.query(ChatConversation)
+        .filter(ChatConversation.id == conversation_id, ChatConversation.user_id == current_user.id)
+        # updated_at is set to itself: renaming must not move the conversation to the top
+        .update({ChatConversation.title: req.title, ChatConversation.updated_at: ChatConversation.updated_at},
+                synchronize_session=False)
+    )
+    if not renamed:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    db.commit()
+    return {"id": conversation_id, "title": req.title}
 
 
 @router.delete("/conversations/{conversation_id}")
