@@ -28,3 +28,5 @@ verified and mapped. DagsHub credentials and an explicitly configured DVC
 remote remain outstanding. No push was made.
 
 Verification: original Sprint 4/parser tests passed (6); the team adapter contract test passed (1). Team Qdrant and Groq client packages were installed in the separate environment. The RAGAS dependency stack and BGE-M3 index remain to be prepared there.
+
+Further recovery: data/sprint4-processed is a local DVC snapshot of the 2,736 recovered chunks and extraction report; backend/app/ingestion/sprint4_parser.py preserves the parser. A literal URL-and-section-label check matched 26 of 80 answerable rows; mismatches include compound citations and differently formatted or unavailable section labels, so this is a mapping diagnostic, not a grounding score. The evaluation dependency installation was interrupted before completion because drive C had approximately 2.5 GB free; BGE-M3 and a Qdrant index also require storage. Groq credentials were not found in the inspected environments.
