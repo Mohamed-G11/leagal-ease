@@ -1,0 +1,11 @@
+name: sprint4_chroma
+embedding:
+  model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+retrieval:
+  mode: dense
+  top_k: 5
+llm:
+  provider: groq
+  model: openai/gpt-oss-120b
+  temperature: 0.0
+  max_tokens: 2048

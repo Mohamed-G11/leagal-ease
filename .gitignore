@@ -44,3 +44,5 @@ secrets_check.txt
 qdrant_local/
 mlflow.db
 data/raw/
+.eval-runs/
+/eval_output_2/

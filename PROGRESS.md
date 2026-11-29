@@ -30,3 +30,31 @@ remote remain outstanding. No push was made.
 Verification: original Sprint 4/parser tests passed (6); the team adapter contract test passed (1). Team Qdrant and Groq client packages were installed in the separate environment. The RAGAS dependency stack and BGE-M3 index remain to be prepared there.
 
 Further recovery: data/sprint4-processed is a local DVC snapshot of the 2,736 recovered chunks and extraction report; backend/app/ingestion/sprint4_parser.py preserves the parser. A literal URL-and-section-label check matched 26 of 80 answerable rows; mismatches include compound citations and differently formatted or unavailable section labels, so this is a mapping diagnostic, not a grounding score. The evaluation dependency installation was interrupted before completion because drive C had approximately 2.5 GB free; BGE-M3 and a Qdrant index also require storage. Groq credentials were not found in the inspected environments.
+
+## Sprint 4 Chroma integration — 29 November 2026
+
+The `sprint4_chroma` team pipeline configuration uses a separate local Chroma collection and the cached multilingual MiniLM model. The index contains 2,736 chunks and checks corpus SHA-256 `2c04803281e11807d74dab7ae270fef6fafd1ad08bd361cadffc505b48bba4fe`; it does not replace the historical collection. French and Arabic queries both returned passages from the new corpus. A French startup query ranked a company-code passage above the startup law, indicating a retrieval quality limitation.
+
+The dataset remains unchanged. There are 162 chunks with no section label (145 French, 17 Arabic); 54 belong to the decree containing an activity-classification annex. The diagnostic `python data/sprint4_diagnostics.py` lists all literal citation mismatches and candidate labels for human verification. For example, `Article 2` and `Art. 2` differ literally, while reform citations often contain compound references. Candidates do not establish legal correctness or grounding.
+
+The evaluator uses the team pipeline and a Groq judge through the OpenAI-compatible endpoint, with local MiniLM embeddings for RAGAS. It reads `.env` at the repository root or the file passed with `--env-file`. Run from the backend directory with an environment containing the existing project and evaluation dependencies:
+
+```
+python -m app.evaluation.sprint4_team --config ../experiments/sprint4_chroma/config.yaml --dataset ../data/sprint4-evaluation/seed.jsonl --judge <distinct-groq-model> --tracking-path ../.eval-runs --env-file ../.env
+```
+
+No Groq key was present in the workspace or process environment during this work. Live generation and RAGAS scores therefore remain unmeasured; the 20 unanswerable cases are excluded from the three RAGAS metrics and require separate abstention assessment. The original dataset and recovered corpus were not modified.
+
+## Evaluation in progress — 29 November 2026
+
+Groq generation is working. The previously selected judge `llama-3.3-70b-versatile` was unavailable to this account; the replacement judge is `qwen/qwen3.8-27b`. A one-question smoke test using the prior judge settings yielded faithfulness 0.60, response relevancy 0.725 and context precision 0.20. These are not full-dataset metrics or directly comparable with the baseline in progress.
+
+Qwen was then tried with 900 maximum output tokens and `reasoning_effort=none`, but its account output-token limit rejected larger requests and some responses still truncated. Seven complete Qwen cases and a partial case are preserved under `eval_output_2/`. The final baseline instead uses the distinct available judge `openai/gpt-oss-20b`, with 2,500 maximum output tokens and low reasoning effort; it completed a one-case pilot. Because the generator is `openai/gpt-oss-120b`, the two models share a family, which is a potential judge bias. This judge and its settings must remain the same for the second run. Each baseline case is checkpointed in `eval_output_2/baseline20b/`; the manifest pins the corpus, dataset, config, model and judge settings. Resume the same run from `backend`:
+
+```
+python -m app.evaluation.sprint4_checkpoint --config ../experiments/sprint4_chroma/config.yaml --dataset ../data/sprint4-evaluation/seed.jsonl --judge openai/gpt-oss-20b --output ../eval_output_2/baseline20b
+```
+
+The runner saves raw answers, citations and retrievals before scoring, retries transient request errors, and saves each metric separately. Some RAGAS failures appear as missing values rather than exceptions; those are retried and explicitly reported, not treated as zero. Use `python -m app.evaluation.sprint4_report ../eval_output_2/baseline20b` for interim per-language counts and source-URL retrieval checks; source URL matches do not prove provision accuracy or answer grounding. A complete baseline, a results-based change, and a comparable second run are still pending.
+
+An initial full test collection exposed fragments of the Groq key in settings validation diagnostics because required test settings were missing. Settings errors now hide input values and tests use dummy credentials. Rotate the key after evaluation. After installing the missing test dependencies, the full suite passed (242 tests, 12 warnings); seven focused checkpoint and report tests also passed after additional tests were added.
