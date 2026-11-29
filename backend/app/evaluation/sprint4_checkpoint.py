@@ -30,14 +30,14 @@ def retry_delay(exc, attempt, delay):
     response = getattr(exc, "response", None)
     retry_after = response.headers.get("retry-after", "") if response is not None else ""
     seconds = float(retry_after) if retry_after.replace(".", "", 1).isdigit() else 0
-    match = re.search(r"try again in\s+((?:\d+(?:\.\d+)?(?:h|m|s))+)", str(exc), re.IGNORECASE)
+    match = re.search(r"try again in\s+((?:\d+(?:\.\d+)?(?:ms|h|m|s))+)", str(exc), re.IGNORECASE)
     if match:
-        factors = {"h": 3600, "m": 60, "s": 1}
+        factors = {"h": 3600, "m": 60, "s": 1, "ms": 0.001}
         seconds = max(
             seconds,
             sum(
                 float(n) * factors[unit.lower()]
-                for n, unit in re.findall(r"(\d+(?:\.\d+)?)(h|m|s)", match.group(1), re.IGNORECASE)
+                for n, unit in re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", match.group(1), re.IGNORECASE)
             ),
         )
     return max(seconds, min(delay * 2 ** min(attempt, 6), 300))

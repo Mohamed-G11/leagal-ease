@@ -31,6 +31,7 @@ def test_retry_rate_limit_honours_retry_after(monkeypatch):
 def test_retry_delay_honours_groq_minute_and_second_reset():
     exc = Exception("Rate limit reached. Please try again in 4m11.5s.")
     assert runner.retry_delay(exc, 0, 5) == 251.5
+    assert runner.retry_delay(Exception("Please try again in 682.5ms."), 0, 0) == 0.6825
 
 
 def test_retry_does_not_retry_authentication(monkeypatch):
