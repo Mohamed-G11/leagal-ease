@@ -24,7 +24,7 @@ ARTICLE_PATTERN = re.compile(
     r"(?:Article|Art\.)[ \t\r\n]+"
     r"(?:premier|\d+(?:er)?)"
     r"(?:[ \t]*-[ \t]*\d+)?"
-    r"(?:[ \t]+(?:bis|ter|quater))?"
+    r"(?:[ \t]+(?:bis|ter|quater|quinquies|sexies|septies))?"
     r"|الفصل[ \t\r\n]*(?:الأول|[0-9٠-٩]+(?:[ \t\r\n]*-[ \t\r\n]*[0-9٠-٩]+)?)"
     r"(?:[ \t\r\n]+(?:مكرر|ثالثا|رابعا|خامسا|سادسا))?"
     r")(?=[ \t]*(?:[-–.—:ـ]|\(|\n|$|premier\s+alinéa)|[ \t\r\n]*\)[ \t\r\n]*جديد)",
@@ -300,7 +300,7 @@ def extract_pdf(pdf_path, doc_id, doc_title, lang, *, tessdata=None):
     Features:
     - French and Arabic article detection
     - Hyphenated article numbers
-    - bis / ter / quater suffixes
+    - bis / ter / quater / quinquies / sexies / septies suffixes
     - Table-of-contents filtering
     - Publication header removal
     - Article continuity across pages
