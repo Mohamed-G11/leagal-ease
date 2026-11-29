@@ -21,6 +21,21 @@ def compare(before, after):
     ):
         if manifests[0][key] != manifests[1][key]:
             raise ValueError(f"Evaluation settings differ: {key}")
+    records = [
+        {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in directory.glob("tn-*.json")}
+        for directory in (before, after)
+    ]
+    if records[0].keys() != records[1].keys():
+        raise ValueError("Checkpoint question IDs differ")
+    for question_id in records[0]:
+        left, right = (run[question_id] for run in records)
+        if any(record.get("id") != question_id or record.get("sample", {}).get("id") != question_id for record in (left, right)):
+            raise ValueError("Checkpoint question ID does not match its filename")
+        for field in ("language", "answerable", "user_input", "reference"):
+            if left["sample"].get(field) != right["sample"].get(field):
+                raise ValueError(f"Checkpoint question differs: {question_id} {field}")
+        if left.get("reference_sources") != right.get("reference_sources"):
+            raise ValueError(f"Checkpoint reference sources differ: {question_id}")
     reports = [summarize(path) for path in (before, after)]
     for report in reports:
         if report["cases"] != manifests[0]["count"] or any(f["missing_metrics"] for f in report["failed_cases"]):

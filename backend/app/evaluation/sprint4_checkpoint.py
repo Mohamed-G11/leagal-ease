@@ -3,9 +3,11 @@
 import argparse
 import hashlib
 import json
+import logging
 import os
 import re
 import time
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -24,6 +26,26 @@ def save(path, data):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)
+
+
+def redact_logging(secrets):
+    """Remove credentials from library log messages and exception details."""
+    secrets = tuple(value for value in secrets if value and len(value) >= 8)
+    previous = logging.getLogRecordFactory()
+
+    def factory(*args, **kwargs):
+        record = previous(*args, **kwargs)
+        message = record.getMessage()
+        for secret in secrets:
+            message = message.replace(secret, "[REDACTED]")
+        if record.exc_info:
+            message += " (exception: " + record.exc_info[0].__name__ + ")"
+            record.exc_info = None
+            record.exc_text = None
+        record.msg, record.args = message, ()
+        return record
+
+    logging.setLogRecordFactory(factory)
 
 
 def retry_delay(exc, attempt, delay):
@@ -77,6 +99,7 @@ def main():
     parser.add_argument("--delay", type=float, default=3)
     args = parser.parse_args()
     load_dotenv(args.env_file, override=False)
+    redact_logging([os.getenv(name) for name in ("GROQ_API_KEY", "SECRET_KEY", "DATABASE_URL")])
     get_groq_key()
     cfg = load_config(args.config)
     if cfg.name != "sprint4_chroma" or cfg.llm.model == args.judge:
@@ -176,4 +199,8 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(f"Evaluation stopped: {type(exc).__name__}", file=sys.stderr)
+        raise SystemExit(1) from None
