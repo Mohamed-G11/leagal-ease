@@ -87,7 +87,7 @@ def score(samples, judge, selected_metrics=None):
         ),
         embeddings=LangchainEmbeddingsWrapper(LocalEmbeddings()),
         run_config=RunConfig(max_workers=1, timeout=300, max_retries=1),
-        raise_exceptions=False,
+        raise_exceptions=True,
         show_progress=False,
     )
     return {

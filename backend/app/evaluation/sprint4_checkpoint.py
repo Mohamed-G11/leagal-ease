@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -25,6 +26,23 @@ def save(path, data):
     os.replace(tmp, path)
 
 
+def retry_delay(exc, attempt, delay):
+    response = getattr(exc, "response", None)
+    retry_after = response.headers.get("retry-after", "") if response is not None else ""
+    seconds = float(retry_after) if retry_after.replace(".", "", 1).isdigit() else 0
+    match = re.search(r"try again in\s+((?:\d+(?:\.\d+)?(?:h|m|s))+)", str(exc), re.IGNORECASE)
+    if match:
+        factors = {"h": 3600, "m": 60, "s": 1}
+        seconds = max(
+            seconds,
+            sum(
+                float(n) * factors[unit.lower()]
+                for n, unit in re.findall(r"(\d+(?:\.\d+)?)(h|m|s)", match.group(1), re.IGNORECASE)
+            ),
+        )
+    return max(seconds, min(delay * 2 ** min(attempt, 6), 300))
+
+
 def retry(call, attempts=8, delay=5):
     attempt = 0
     while True:
@@ -42,12 +60,7 @@ def retry(call, attempts=8, delay=5):
                 raise
             if status != 429 and attempt + 1 >= attempts:
                 raise
-            response = getattr(exc, "response", None)
-            retry_after = response.headers.get("retry-after", "") if response is not None else ""
-            seconds = max(
-                float(retry_after) if retry_after.replace(".", "", 1).isdigit() else 0,
-                min(delay * 2 ** min(attempt, 6), 300),
-            )
+            seconds = retry_delay(exc, attempt, delay)
             print(f"Transient error {type(exc).__name__}; retrying in {seconds:.0f}s", flush=True)
             time.sleep(seconds)
             attempt += 1
@@ -122,10 +135,20 @@ def main():
                 for attempt in range(4):
                     if current.get(metric) is not None:
                         break
-                    values = retry(lambda sample=sample, metric=metric: score([sample], args.judge, [metric])).get(
-                        row["id"], {}
-                    )
+                    try:
+                        values = retry(lambda sample=sample, metric=metric: score([sample], args.judge, [metric])).get(
+                            row["id"], {}
+                        )
+                    except Exception as exc:
+                        if getattr(exc, "status_code", None) in (400, 401, 403, 404, 429):
+                            raise
+                        record.setdefault("metric_errors", {})[metric] = type(exc).__name__
+                        save(path, record)
+                        print(f"Metric {metric} failed for {row['id']}: {type(exc).__name__}", flush=True)
+                        break
                     current.update({k: v for k, v in values.items() if v is not None})
+                    if current.get(metric) is not None:
+                        record.get("metric_errors", {}).pop(metric, None)
                     save(path, record)
                     time.sleep(args.delay if current.get(metric) is not None else min(30 * (attempt + 1), 120))
             if any(record["scores"].get(metric) is None for metric in METRICS):

@@ -28,6 +28,11 @@ def test_retry_rate_limit_honours_retry_after(monkeypatch):
     assert sleeps == [12]
 
 
+def test_retry_delay_honours_groq_minute_and_second_reset():
+    exc = Exception("Rate limit reached. Please try again in 4m11.5s.")
+    assert runner.retry_delay(exc, 0, 5) == 251.5
+
+
 def test_retry_does_not_retry_authentication(monkeypatch):
     monkeypatch.setattr(runner.time, "sleep", lambda _: pytest.fail("should not retry"))
 
