@@ -13,13 +13,19 @@ from app.core.experiment_config import ExperimentConfig, load_config
 from app.core.schemas import Answer, ChatTurn, RetrievalResult, recent_history
 from app.generation.confidence import compute_confidence
 from app.generation.generator import Generator
-from app.retrieval.hybrid import get_retriever
 
 
 class RAGPipeline:
     def __init__(self, cfg: ExperimentConfig, retriever=None, generator=None):
         self.cfg = cfg
-        self.retriever = retriever or get_retriever(cfg)
+        if retriever is None:
+            if cfg.name == "sprint4_chroma":
+                from app.retrieval.sprint4_chroma import ChromaRetriever
+                retriever = ChromaRetriever()
+            else:
+                from app.retrieval.hybrid import get_retriever
+                retriever = get_retriever(cfg)
+        self.retriever = retriever
         self.generator = generator or Generator(cfg.llm)
 
     def answer(self, question: str, filters: dict | None = None,
