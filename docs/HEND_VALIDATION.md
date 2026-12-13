@@ -3,6 +3,8 @@
 The integration is based on `main` at `c5dbd34`. The three draft PRs are stacked:
 data, ingestion, then mapping. The original Sprint 4 branch, local commits and
 checkpoints are preserved. The team pipeline is unchanged.
+PR #25 targets `main` as a combined draft so CI can check the complete series;
+the smaller draft PRs remain available for focused review.
 
 ## Data
 
