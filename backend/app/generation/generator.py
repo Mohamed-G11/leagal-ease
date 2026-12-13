@@ -38,12 +38,31 @@ Reply with a JSON object only:
   "citations": [{{"source": <n>, "quote": "<short exact excerpt from that source>"}}]}}"""
 
 
-def detect_query_lang(text: str) -> str:
-    """Arabic script -> 'ar' (Darija vs MSA is handled by the query router in E2)."""
+ENGLISH_HINTS = {" the ", " what ", " how ", " is ", " are ", " does ", " do ", " which ", " can ",
+                 " of ", " for ", " to ", " my ", " i ", " and ", " with ", " when "}
+
+
+def detect_query_lang(text: str, history=None) -> str:
+    """Script and keyword heuristic, used when the E2/E3 rewriter did not give a language.
+
+    Arabic script -> "ar" (Darija is detected by the rewriter). Otherwise French by default: the corpus
+    and most users are French-speaking, and short follow-ups ("Et la CNSS ?") have too few words to
+    vote. English only when English words clearly outnumber French ones. If the question is too short
+    to tell, the language of the previous user message wins.
+    """
     if ARABIC.search(text):
         return "ar"
-    padded = f" {text.lower()} "
-    return "fr" if sum(h in padded for h in FRENCH_HINTS) >= 2 else "en"
+    words = re.sub(r"[^\w]+", " ", text.lower())
+    padded = f" {words} "
+    fr = sum(h in padded for h in FRENCH_HINTS | {" et ", " la ", " le ", " les ", " ou ", " si "})
+    en = sum(h in padded for h in ENGLISH_HINTS)
+    if en >= 2 and en > fr:
+        return "en"
+    if fr == 0 and en <= 1 and history:
+        previous = [t for t in history if getattr(t, "role", None) == "user"]
+        if previous:
+            return detect_query_lang(previous[-1].content)
+    return "fr"
 
 
 def format_sources(chunks: list[ScoredChunk]) -> str:
@@ -60,8 +79,16 @@ HISTORY_NOTE = (
 )
 
 
-def build_messages(question: str, chunks: list[ScoredChunk], lang: str, history=None) -> list[dict]:
-    system = SYSTEM_PROMPT.format(lang_name=LANG_NAMES[lang]) + (HISTORY_NOTE if history else "")
+STRICT_NOTE = (
+    "\n\nIMPORTANT: a previous attempt cited text that does not appear in the sources. "
+    "Copy each quote word for word from the source it cites. If you cannot, abstain."
+)
+
+
+def build_messages(question: str, chunks: list[ScoredChunk], lang: str, history=None,
+                   strict: bool = False) -> list[dict]:
+    system = (SYSTEM_PROMPT.format(lang_name=LANG_NAMES[lang]) + (HISTORY_NOTE if history else "")
+              + (STRICT_NOTE if strict else ""))
     past = [{"role": t.role, "content": t.content} for t in (history or [])]
     return [
         {"role": "system", "content": system},
@@ -98,7 +125,9 @@ def parse_answer(raw, chunks: list[ScoredChunk], lang: str) -> Answer:
         seen.add(n)
         c = chunks[n - 1].chunk
         quote = item.get("quote")
-        quote = quote.strip() if isinstance(quote, str) and quote.strip() else c.text[:200].strip()
+        # No quote from the model -> empty quote, so the citation never counts as verified
+        # (a chunk excerpt used to be put here, which always "verified" and inflated confidence).
+        quote = quote.strip() if isinstance(quote, str) else ""
         citations.append(Citation(chunk_id=c.chunk_id, doc_title=c.doc_title, page=c.page, quote=quote))
     return Answer(answer=answer.strip(), citations=citations, status="answered", lang=lang)
 
@@ -113,13 +142,13 @@ class Generator:
         self.client = client
 
     def generate(self, question: str, chunks: list[ScoredChunk], lang: str | None = None,
-                 history=None) -> Answer:
-        lang = lang or detect_query_lang(question)
+                 history=None, strict: bool = False) -> Answer:
+        lang = lang or detect_query_lang(question, history=history)
         if not chunks:
             return Answer(answer=ABSTAIN_MSG[lang], status="abstained", lang=lang)
         response = self.client.chat.completions.create(
             model=self.cfg.model,
-            messages=build_messages(question, chunks, lang, history=history),
+            messages=build_messages(question, chunks, lang, history=history, strict=strict),
             temperature=self.cfg.temperature,
             max_tokens=self.cfg.max_tokens,
             response_format={"type": "json_object"},
