@@ -1,0 +1,19 @@
+import pytest
+
+from app.evaluation.legal_mapping import map_item, reviewed_for_retrieval
+
+
+def test_candidate_missing_and_ambiguous():
+    item = {"id": "x", "question": "?", "sources": [{"url": "u", "provision": "Art. 2"}]}
+    assert map_item(item, {"u": {"d"}}, {("d", "article 2"): {3}})["mapping_status"] == "candidate"
+    assert map_item(item, {}, {})["mapping_status"] == "unresolved"
+    assert map_item(item, {"u": {"d"}}, {("d", "article 2"): {3, 4}})["mapping_status"] == "ambiguous"
+
+
+def test_review_only_accepts_extracted_candidates():
+    item = {"id": "x", "question": "?", "sources": [{"url": "u", "provision": "Article 2"}]}
+    row = map_item(item, {"u": {"d"}}, {("d", "article 2"): {3}})
+    assert reviewed_for_retrieval([row], {}) == []
+    assert reviewed_for_retrieval([row], {"x": {"doc_id": "d", "page": 3}})[0]["pages"] == [3]
+    with pytest.raises(ValueError):
+        reviewed_for_retrieval([row], {"x": {"doc_id": "d", "page": 4}})
