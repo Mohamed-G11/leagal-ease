@@ -1,0 +1,78 @@
+# Unit tests of the alert rules, with made-up series (README, "Testing the rules").
+rule_files:
+  - ../rules/thresholds.yml
+  - ../rules/alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  - name: an API that stopped is down, one that never ran is not
+    interval: 15s
+    input_series:
+      - series: 'up{job="legalease-api", env="prod", instance="p"}'
+        values: "1x20 0x20"
+      - series: 'up{job="legalease-api", env="staging", instance="s"}'
+        values: "0x40"
+    promql_expr_test:
+      - expr: count by (alertname, env) (ALERTS{alertstate="firing"})
+        eval_time: 5m
+        exp_samples: []
+      - expr: count by (alertname, env) (ALERTS{alertstate="firing"})
+        eval_time: 8m
+        exp_samples:
+          - labels: '{alertname="ApiDown", env="prod"}'
+            value: 1
+
+  # 6 exchanges, one every 30 s, all over 30 s: slow, but no error or abstention.
+  - name: slow answers
+    interval: 30s
+    input_series:
+      - series: 'legalease_chat_duration_seconds_bucket{env="dev", le="30"}'
+        values: "0x12"
+      - series: 'legalease_chat_duration_seconds_bucket{env="dev", le="60"}'
+        values: "0 1 2 3 4 5 6 6 6 6 6 6 6"
+      - series: 'legalease_chat_duration_seconds_bucket{env="dev", le="+Inf"}'
+        values: "0 1 2 3 4 5 6 6 6 6 6 6 6"
+      - series: 'legalease_chat_requests_total{env="dev", outcome="answered", lang="fr"}'
+        values: "0 1 2 3 4 5 6 6 6 6 6 6 6"
+    promql_expr_test:
+      - expr: count by (alertname, env) (ALERTS{alertstate="firing"})
+        eval_time: 4m
+        exp_samples:
+          - labels: '{alertname="HighChatLatency", env="dev"}'
+            value: 1
+
+  # dev: half fail, half abstain. prod: all answered, but most quotes are not found.
+  - name: errors, abstentions and unverified quotes
+    interval: 30s
+    input_series:
+      - series: 'legalease_chat_requests_total{env="dev", outcome="error", lang="fr"}'
+        values: "0+1x12"
+      - series: 'legalease_chat_requests_total{env="dev", outcome="abstained", lang="en"}'
+        values: "0+1x12"
+      - series: 'legalease_chat_requests_total{env="prod", outcome="answered", lang="fr"}'
+        values: "0+2x12"
+      - series: 'legalease_chat_citations_total{env="prod", lang="fr"}'
+        values: "0+4x12"
+      - series: 'legalease_chat_verified_citations_total{env="prod", lang="fr"}'
+        values: "0+1x12"
+    promql_expr_test:
+      - expr: count by (alertname, env) (ALERTS{alertstate="firing"})
+        eval_time: 5m
+        exp_samples:
+          - labels: '{alertname="HighAbstentionRate", env="dev"}'
+            value: 1
+          - labels: '{alertname="HighChatErrorRate", env="dev"}'
+            value: 1
+          - labels: '{alertname="LowVerifiedCitationRatio", env="prod"}'
+            value: 1
+
+  - name: too little traffic fires nothing
+    interval: 30s
+    input_series:
+      - series: 'legalease_chat_requests_total{env="dev", outcome="error", lang="fr"}'
+        values: "0 1 2 3 3 3 3 3 3 3 3 3 3"
+    promql_expr_test:
+      - expr: count by (alertname, env) (ALERTS{alertstate="firing"})
+        eval_time: 5m
+        exp_samples: []

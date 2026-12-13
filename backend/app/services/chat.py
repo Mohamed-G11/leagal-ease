@@ -15,7 +15,7 @@ from app.core.experiment_config import LLMConfig
 from app.core.schemas import Answer, ChatTurn
 from app.generation.confidence import quote_in_chunk
 from app.models.chat import ChatConversation, ChatMessage, MessageRole
-from app.monitoring import chat_duration, chat_requests
+from app.monitoring import chat_duration, chat_requests, lang_label, record_answer
 from app.schemas.chat import ChatOut
 from app.services.rag import rag_service, retrieved_chunks
 
@@ -166,7 +166,7 @@ def _answer(
             history = load_history(db, conv_id, question_id, history_limit(pipeline))
             answer = pipeline.answer(message, history=history)
     except Exception as exc:
-        chat_requests.labels(outcome="error").inc()
+        chat_requests.labels(outcome="error", lang=lang_label(lang)).inc()
         error = _to_api_error(exc)
         if error is not exc:
             logger.exception("RAG pipeline failed in conversation %s", conv_id)
@@ -185,8 +185,9 @@ def _answer(
         raise APIError(error.status_code, error.code, error.detail, details) from exc
 
     latency_ms = round((time.perf_counter() - started) * 1000)
-    chat_requests.labels(outcome=answer.status).inc()
     citations = numbered_citations(answer)
+    verified = verified_citations(answer)
+    record_answer(answer.lang, answer.status, answer.confidence, len(answer.citations), verified)
     message_id = save_message(
         db, conv_id, MessageRole.assistant, answer.answer,
         status="abstained" if answer.status == "abstained" else "ok",
@@ -197,7 +198,7 @@ def _answer(
         db, question=message, lang=answer.lang, user_id=user_id, endpoint=endpoint,
         answered=answer.status == "answered", status=answer.status, citations_count=len(answer.citations),
         latency_ms=latency_ms, reranker_score=answer.retrieval_score,
-        verified_citations_count=verified_citations(answer), message_id=message_id,
+        verified_citations_count=verified, message_id=message_id,
     )
     trace.update(output=tracing.text(answer.answer), metadata={
         "status": answer.status, "citations_count": len(answer.citations), "message_id": message_id,

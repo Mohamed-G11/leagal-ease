@@ -15,6 +15,7 @@ env/
 !.env.example
 !.env.staging.example
 !.env.prod.example
+monitoring/alertmanager/smtp.env
 
 # --- Node / frontend ---
 node_modules/
