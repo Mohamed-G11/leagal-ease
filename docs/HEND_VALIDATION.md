@@ -6,7 +6,7 @@
 the DVC data using Colab Secrets, starts isolated Qdrant, runs BGE-M3 ingestion
 twice, checks a fingerprint of stored points, and runs the existing E1/E2
 RAGAS runner in separate processes. It exports the actual logs, index evidence,
-retrieval examples, checkpoints and comparison. CPU and batch size settings
+retrieval examples, checkpoints and comparison. GPU device and batch size settings
 are adjusted for execution; the models and experiment methodology are retained.
 Follow the notebook's first cell to configure secrets and inspect the exported
 files before sharing them. A completed run still requires review of retrieval
