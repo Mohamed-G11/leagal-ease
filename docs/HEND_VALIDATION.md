@@ -76,6 +76,11 @@ scores or DagsHub MLflow runs have been verified yet. Answer relevancy and
 retrieval metrics are not reported by this runner; retrieval needs reviewed
 document/page labels.
 
+The RAGAS 0.4.4 metric constructors and `ascore` signatures were checked in a
+lightweight environment without making a provider request. That environment
+does not contain the complete pinned team stack; install the full requirements
+before a live run.
+
 ## Orchestration
 
 The drift command compares non-content features (language, text and word counts,
