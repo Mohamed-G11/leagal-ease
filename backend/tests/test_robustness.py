@@ -30,7 +30,7 @@ def test_bad_citation_fields_are_tolerated():
                       "citations": [{"source": 1, "quote": {"x": 1}}, "junk", {"source": "abc"}, 5]})
     ans = parse_answer(raw, CHUNKS, "fr")
     assert ans.status == "answered" and len(ans.citations) == 1
-    assert ans.citations[0].quote.startswith("Toute société")  # non-string quote -> chunk excerpt
+    assert ans.citations[0].quote == ""  # non-string quote -> empty, never an invented excerpt
     raw = json.dumps({"status": "answered", "answer": "Dix jours.", "citations": {"source": 1}})
     assert parse_answer(raw, CHUNKS, "fr").citations == []  # citations not a list
 
@@ -87,3 +87,31 @@ def test_recreate_empties_collection_even_if_old_points_come_back(tmp_path):
     assert ensure_collection(client, "c", 4, recreate=True) == "recreated"
     assert client.count("c").count == 0
     client.close()
+
+
+def test_missing_quote_is_not_verified_and_does_not_inflate_confidence():
+    raw = json.dumps({"status": "answered", "answer": "Dix jours [1].", "citations": [{"source": 1}]})
+    ans = parse_answer(raw, CHUNKS, "fr")
+    assert ans.citations[0].quote == ""
+    assert compute_confidence(ans, CHUNKS, 0.9) == 0.2  # capped: nothing verifiable
+
+
+@pytest.mark.parametrize("question,lang", [
+    ("Et la CNSS ?", "fr"), ("Et pour une SARL ?", "fr"), ("CNSS ?", "fr"), ("ok merci", "fr"),
+    ("What is the deadline for the RNE?", "en"), ("How do I register a company?", "en"),
+    ("ما هي شروط العلامة؟", "ar"),
+])
+def test_short_french_follow_ups_are_french(question, lang):
+    from app.generation.generator import detect_query_lang
+
+    assert detect_query_lang(question) == lang
+
+
+def test_too_short_question_takes_language_of_previous_user_message():
+    from app.core.schemas import ChatTurn
+    from app.generation.generator import detect_query_lang
+
+    history = [ChatTurn(role="user", content="What is the deadline to register a company?"),
+               ChatTurn(role="assistant", content="Ten days [1].")]
+    assert detect_query_lang("CNSS ?", history=history) == "en"
+    assert detect_query_lang("Et la CNSS ?", history=history) == "fr"  # French words win
