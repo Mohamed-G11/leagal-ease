@@ -1,0 +1,6 @@
+outs:
+- md5: 1001a9e7d1649c581a9848e0f375be48.dir
+  size: 37864
+  nfiles: 1
+  hash: md5
+  path: sprint4-evaluation
