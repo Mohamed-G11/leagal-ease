@@ -33,7 +33,7 @@ From the repository root, with the team environment installed:
 ```powershell
 cd backend
 python -m app.ingestion.temp_ingest --pdf-dir ../data/sprint4-official-laws --config ../experiments/E1_hybrid_rag/hend-evaluation.yaml
-python -m app.evaluation.legal_mapping ../data/sprint4-evaluation/seed.jsonl ../data/sprint4-inventory.csv ../data/sprint4-processed/legal_chunks.jsonl ../data/mapping-candidates.jsonl
+python -m app.evaluation.legal_mapping ../data/sprint4-evaluation/seed.jsonl ../data/sprint4-inventory.csv ../data/sprint4-processed/legal_chunks.jsonl ../data/mapping-candidates.jsonl --pdf-dir ../data/sprint4-official-laws
 ```
 
 An offline parser-only pass with approximate word counts produced 2,902 chunks
