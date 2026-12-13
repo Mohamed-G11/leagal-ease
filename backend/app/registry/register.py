@@ -18,7 +18,7 @@ APP_DIR = Path(__file__).resolve().parents[1]  # backend/app
 
 # Only the packages the pipeline needs travel with the model: no legacy app/rag (PDFs, Chroma),
 # no API, no database code, no caches.
-MODEL_PACKAGES = ["core", "ingestion", "retrieval", "generation", "registry"]
+MODEL_PACKAGES = ["core", "ingestion", "retrieval", "generation", "registry", "agents"]
 MODEL_FILES = ["__init__.py", "pipeline.py"]
 CORE_FILES = ["__init__.py", "schemas.py", "experiment_config.py"]  # not core/config.py (app settings)
 
@@ -43,6 +43,7 @@ def build_code_dir(dest: Path) -> Path:
 
 PIP_REQUIREMENTS = [
     "mlflow", "pydantic>=2", "pyyaml", "pymupdf", "qdrant-client", "sentence-transformers", "groq", "numpy",
+    "langgraph",
 ]
 
 
