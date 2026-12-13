@@ -78,7 +78,9 @@ rotated `GROQ_API_KEY` and the actual `LEGALEASE_INDEX_FINGERPRINT` in the
 process environment. To log aggregate
 results, set `MLFLOW_TRACKING_URI` to the DagsHub MLflow URI and provide
 `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` securely, then add
-`--log-mlflow` to the report command. Do not publish checkpoint files containing
+`--log-mlflow` to the report command. The report uses the existing `legalease-rag`
+experiment; pass `--experiment NAME` to select another existing active experiment.
+It will not create an experiment. Do not publish checkpoint files containing
 questions, answers and contexts without reviewing them. No E1/E2 live RAGAS
 scores or DagsHub MLflow runs have been verified yet. Answer relevancy and
 retrieval metrics are not reported by this runner; retrieval needs reviewed
