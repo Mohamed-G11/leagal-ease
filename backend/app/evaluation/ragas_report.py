@@ -37,6 +37,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--log-mlflow", action="store_true")
+    parser.add_argument("--experiment", default="legalease-rag",
+                        help="Name of an existing MLflow experiment")
     args = parser.parse_args()
     manifest, metrics = summarize(args.folder)
     print(json.dumps(metrics, indent=2))
@@ -48,8 +50,11 @@ def main():
 
         try:
             mlflow.set_tracking_uri(uri)
-            mlflow.set_experiment("legalease-rag")
-            with mlflow.start_run(run_name="hend-ragas-checkpoint"):
+            experiment = mlflow.tracking.MlflowClient().get_experiment_by_name(args.experiment)
+            if experiment is None or experiment.lifecycle_stage != "active":
+                raise ValueError("Experiment does not exist or is archived")
+            with mlflow.start_run(experiment_id=experiment.experiment_id,
+                                  run_name="hend-ragas-checkpoint"):
                 mlflow.log_params(manifest)
                 mlflow.log_metrics(metrics)
                 mlflow.log_artifact(str(args.folder / "manifest.json"))
