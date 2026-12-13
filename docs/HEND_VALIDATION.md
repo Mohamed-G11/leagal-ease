@@ -12,19 +12,21 @@ The DVC targets contain 62 PDFs, the original 100-question JSONL, and the
 previous 2,736-chunk snapshot. On Windows, if DVC cannot write its machine-wide
 cache, set `$env:DVC_SITE_CACHE_DIR = "$PWD/.dvc/tmp/site-cache"`. A fresh local
 clone restored all three targets from a local rehearsal remote and `dvc status`
-reported them up to date. This does not verify DagsHub.
+reported them up to date.
 
 The default `dagshub` remote uses the repository endpoint following DagsHub's
-documented S3 convention. Confirm it against **Remote > Data > DVC** in the
-repository UI. Set authentication with the `--local` commands shown there;
-never commit `.dvc/config.local`. Once authenticated, run `dvc push`, then in a
-fresh checkout `dvc pull` and `dvc status`. Neither remote push nor pull has yet
-been verified.
+documented S3 convention; the repository owner confirmed the endpoint in the UI.
+Set authentication with the `--local` commands shown there; never commit
+`.dvc/config.local`.
 
 On 2026-12-13, both CI jobs passed on PRs #21 and #25. The stacked PRs #22–#24
-did not have separate check runs. DVC remote credentials were absent at the
-last check; the repository-specific endpoint has not been confirmed in the UI.
-No DagsHub DVC transfer or fresh-checkout integrity check has been performed.
+did not have separate check runs. After credentials were configured, DVC 3.67.1
+with dvc-s3 3.3.0 pushed 68 objects to DagsHub. A fresh Git checkout with its
+own DVC cache pulled 68 objects and added 65 files; `dvc status` reported data
+and pipelines up to date. Independent SHA-256 comparisons matched all 62 PDFs,
+the evaluation file and both processed files (65 files total). The clone shared
+local Git objects to save disk, but used an independent DVC cache and remote
+pull. No credentials were committed.
 
 ## Corpus and mapping
 
@@ -157,8 +159,8 @@ existing flow nor this adapter fine-tunes BGE-M3 model weights.
 
 1. Show PR #25 and the passing CI checks; explain that it is a draft and the
    smaller PRs provide focused review.
-2. Show `dvc remote list` and the three DVC targets. Explain that the local
-   fresh-clone rehearsal passed, while DagsHub transfer awaits credentials.
+2. Show `dvc remote list` and the three DVC targets. Explain the DagsHub push,
+   independent-cache pull and 65 matching SHA-256 checks described above.
 3. Open the connectivity-only MLflow run linked above, and distinguish it from
    a real evaluation run.
 4. Open `eval_output_2/drift-self-check/corpus-drift.html` and the synthetic
