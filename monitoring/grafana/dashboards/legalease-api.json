@@ -12,6 +12,60 @@
   "refresh": "15s",
   "panels": [
     {
+      "id": 8,
+      "title": "Firing alerts",
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No alert firing"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "ALERTS{alertstate=\"firing\", env=~\"$env\"}",
+          "legendFormat": "",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true,
+              "__name__": true,
+              "alertstate": true,
+              "job": true,
+              "instance": true
+            },
+            "indexByName": {
+              "env": 0,
+              "alertname": 1,
+              "severity": 2
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": 1,
       "title": "Request latency, all routes (p50 / p95)",
       "type": "timeseries",
@@ -21,7 +75,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 5,
         "w": 12,
         "h": 8
       },
@@ -39,8 +93,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_request_duration_highr_seconds_bucket[5m])))",
-          "legendFormat": "p50"
+          "expr": "histogram_quantile(0.5, sum by (env, le) (rate(http_request_duration_highr_seconds_bucket{env=~\"$env\"}[5m])))",
+          "legendFormat": "{{env}} p50"
         },
         {
           "refId": "B",
@@ -48,8 +102,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_highr_seconds_bucket[5m])))",
-          "legendFormat": "p95"
+          "expr": "histogram_quantile(0.95, sum by (env, le) (rate(http_request_duration_highr_seconds_bucket{env=~\"$env\"}[5m])))",
+          "legendFormat": "{{env}} p95"
         }
       ]
     },
@@ -63,7 +117,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 0,
+        "y": 5,
         "w": 12,
         "h": 8
       },
@@ -81,8 +135,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(legalease_chat_duration_seconds_bucket[5m])))",
-          "legendFormat": "p50"
+          "expr": "histogram_quantile(0.5, sum by (env, le) (rate(legalease_chat_duration_seconds_bucket{env=~\"$env\"}[5m])))",
+          "legendFormat": "{{env}} p50"
         },
         {
           "refId": "B",
@@ -90,8 +144,17 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(legalease_chat_duration_seconds_bucket[5m])))",
-          "legendFormat": "p95"
+          "expr": "histogram_quantile(0.95, sum by (env, le) (rate(legalease_chat_duration_seconds_bucket{env=~\"$env\"}[5m])))",
+          "legendFormat": "{{env}} p95"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "legalease:threshold:p95_latency_seconds",
+          "legendFormat": "p95 alert threshold"
         }
       ]
     },
@@ -105,7 +168,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 13,
         "w": 12,
         "h": 8
       },
@@ -123,8 +186,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (handler) (rate(http_requests_total[1m]))",
-          "legendFormat": "{{handler}}"
+          "expr": "sum by (env, handler) (rate(http_requests_total{env=~\"$env\"}[1m]))",
+          "legendFormat": "{{env}} {{handler}}"
         }
       ]
     },
@@ -138,7 +201,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 8,
+        "y": 13,
         "w": 12,
         "h": 8
       },
@@ -156,8 +219,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (status) (rate(http_requests_total{status=~\"[45]..\"}[5m]))",
-          "legendFormat": "{{status}}"
+          "expr": "sum by (env, status) (rate(http_requests_total{env=~\"$env\", status=~\"[45]..\"}[5m]))",
+          "legendFormat": "{{env}} {{status}}"
         }
       ]
     },
@@ -171,7 +234,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 21,
         "w": 12,
         "h": 8
       },
@@ -189,8 +252,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "rate(process_cpu_seconds_total{job=\"legalease-api\"}[1m])",
-          "legendFormat": "API"
+          "expr": "rate(process_cpu_seconds_total{job=\"legalease-api\", env=~\"$env\"}[1m])",
+          "legendFormat": "{{env}}"
         }
       ]
     },
@@ -204,7 +267,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 21,
         "w": 12,
         "h": 8
       },
@@ -222,8 +285,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "process_resident_memory_bytes{job=\"legalease-api\"}",
-          "legendFormat": "API"
+          "expr": "process_resident_memory_bytes{job=\"legalease-api\", env=~\"$env\"}",
+          "legendFormat": "{{env}}"
         }
       ]
     },
@@ -237,7 +300,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 29,
         "w": 12,
         "h": 8
       },
@@ -255,10 +318,423 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (outcome) (increase(legalease_chat_requests_total[5m]))",
-          "legendFormat": "{{outcome}}"
+          "expr": "sum by (env, outcome) (increase(legalease_chat_requests_total{env=~\"$env\"}[5m]))",
+          "legendFormat": "{{env}} {{outcome}}"
         }
       ]
+    },
+    {
+      "id": 9,
+      "title": "Model quality",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 10,
+      "title": "Outcome shares (last 10 min)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (env, outcome) (increase(legalease_chat_requests_total{env=~\"$env\"}[10m])) / on (env) group_left sum by (env) (increase(legalease_chat_requests_total{env=~\"$env\"}[10m]))",
+          "legendFormat": "{{env}} {{outcome}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "legalease:threshold:error_ratio",
+          "legendFormat": "error alert threshold"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "legalease:threshold:abstention_ratio",
+          "legendFormat": "abstention alert threshold"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Verified-citation ratio (last 10 min)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 38,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (env) (increase(legalease_chat_verified_citations_total{env=~\"$env\"}[10m])) / sum by (env) (increase(legalease_chat_citations_total{env=~\"$env\"}[10m]))",
+          "legendFormat": "{{env}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "legalease:threshold:verified_citation_ratio",
+          "legendFormat": "alert threshold"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Average confidence (last 10 min)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 46,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (env) (increase(legalease_chat_confidence_sum{env=~\"$env\"}[10m])) / sum by (env) (increase(legalease_chat_confidence_count{env=~\"$env\"}[10m]))",
+          "legendFormat": "{{env}}"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Verified citations per answer (last 10 min)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 46,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (env) (increase(legalease_chat_verified_citations_total{env=~\"$env\"}[10m])) / sum by (env) (increase(legalease_chat_requests_total{env=~\"$env\", outcome=\"answered\"}[10m]))",
+          "legendFormat": "{{env}}"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "Confidence of the answers (selected period)",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 46,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (le) (increase(legalease_chat_confidence_bucket{env=~\"$env\"}[$__range]))",
+          "legendFormat": "{{le}}",
+          "format": "heatmap",
+          "instant": true
+        }
+      ],
+      "options": {
+        "orientation": "vertical",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 15,
+      "title": "Thumbs up share (selected period)",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 6,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (env) (increase(legalease_feedback_total{env=~\"$env\", rating=\"up\"}[$__range])) / sum by (env) (increase(legalease_feedback_total{env=~\"$env\"}[$__range]))",
+          "legendFormat": "{{env}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "title": "Ratings (selected period)",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 54,
+        "w": 6,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (env, rating) (increase(legalease_feedback_total{env=~\"$env\"}[$__range]))",
+          "legendFormat": "{{env}} {{rating}}",
+          "instant": true
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 17,
+      "title": "Exchanges by language (selected period)",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 54,
+        "w": 6,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (env, lang) (increase(legalease_chat_requests_total{env=~\"$env\"}[$__range])) > 0",
+          "legendFormat": "{{env}} {{lang}}",
+          "instant": true
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 18,
+      "title": "Abstention share by language (selected period)",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 54,
+        "w": 6,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (env, lang) (increase(legalease_chat_requests_total{env=~\"$env\", outcome=\"abstained\"}[$__range])) / (sum by (env, lang) (increase(legalease_chat_requests_total{env=~\"$env\"}[$__range])) > 0)",
+          "legendFormat": "{{env}} {{lang}}",
+          "instant": true
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 19,
+      "title": "Data drift (Evidently, to come)",
+      "type": "row",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 62,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
     }
-  ]
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "env",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(up{job=\"legalease-api\"}, env)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  }
 }

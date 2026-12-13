@@ -1,0 +1,5 @@
+# docker compose -f docker-compose.yml -f monitoring/demo/compose.demo.yml up -d prometheus
+services:
+  prometheus:
+    volumes:
+      - ./monitoring/demo/thresholds.yml:/etc/prometheus/rules/thresholds.yml:ro

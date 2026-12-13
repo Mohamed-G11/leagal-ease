@@ -1,0 +1,15 @@
+# Alert thresholds. Change a value here, then: docker compose restart prometheus
+# The dashboard draws the same values. Ratios are between 0 and 1.
+groups:
+  - name: thresholds
+    rules:
+      - record: legalease:threshold:p95_latency_seconds # chat latency, 95th percentile over 5 min
+        expr: vector(30)
+      - record: legalease:threshold:error_ratio # failed exchanges over 10 min
+        expr: vector(0.10)
+      - record: legalease:threshold:abstention_ratio # "not in the documents" answers over 10 min
+        expr: vector(0.40)
+      - record: legalease:threshold:verified_citation_ratio # quotes found in the cited passage, over 10 min
+        expr: vector(0.70)
+      - record: legalease:threshold:min_exchanges # fewer than this in 10 min never fires a ratio alert
+        expr: vector(5)

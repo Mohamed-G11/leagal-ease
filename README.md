@@ -19,7 +19,7 @@ University capstone project, AI Engineering course.
 - **Procedure tracking:** step-by-step timelines, deadlines and reminders, document uploads, teammates, admin pages.
 - **Model registry:** the API serves the `champion` pipeline from MLflow and switches without a redeploy.
 - **MCP server:** the corpus as tools for any MCP client (demo with the MCP Inspector).
-- **Operations:** request log, user feedback, Prometheus metrics, Grafana dashboard, Langfuse traces, CI, image
+- **Operations:** request log, user feedback, Prometheus metrics, Grafana dashboard, email alerts, Langfuse traces, CI, image
   publishing, staging and prod environments with automatic rollback.
 
 ## Architecture
@@ -118,7 +118,7 @@ Every port is bound to `127.0.0.1`: other machines on the network cannot reach t
 Everything runs on one machine, bound to `127.0.0.1`. Staging and prod have their own containers, PostgreSQL,
 Qdrant, uploads, database password and `SECRET_KEY`. They share the model cache (weights only) and, if you choose,
 the Groq key and the Langfuse project (traces are labelled `staging` or `prod`). Neither runs Prometheus,
-Grafana or MCP.
+Grafana or MCP: the dev Prometheus watches them ([Alerts](#alerts)).
 
 **Memory** (measured with E1, after one question). Each API uses about 0.85 GB of its own, plus 1.3 GB of model file
 that the system keeps in its file cache. Environments read that file from the same volume, so it should be loaded
@@ -429,13 +429,110 @@ work and the server log says so. With Langfuse keys, timings and token counts ar
 | Metrics | `http://localhost:8000/metrics` | Served by the API |
 | Prometheus | `http://localhost:9090` | Scrapes the API every 15 s |
 | Grafana | `http://localhost:3000` | User `admin`. Dashboard "LegalEase API" in the LegalEase folder |
+| Alerts | `http://localhost:9090/alerts` | State of each alert rule |
+| Alertmanager | `http://localhost:9093` | Alerts being sent, silences |
 
 - The datasource and dashboard are provisioned from `monitoring/`. Edit the files, not the Grafana UI.
 - Grafana does not start without `GRAFANA_ADMIN_PASSWORD`, and keeps the password of its first start.
-- Chat metrics: `legalease_chat_requests_total{outcome="answered|abstained|error"}` and
-  `legalease_chat_duration_seconds`. The public bot is not counted.
 - CPU and memory are those of the API process only.
 - `/metrics` has **no authentication**. Do not expose port 8000 to the internet without blocking that path.
+- The dev Prometheus watches all three environments, told apart by the `env` label: dev, and staging and prod on
+  host ports 8100 and 8200. An environment that is not running shows no data. The dev stack must be up for any
+  alert to work. This relies on Docker Desktop: on Linux, ports published on `127.0.0.1` cannot be reached from a
+  container.
+
+### What is monitored
+
+| Metric | Meaning |
+|---|---|
+| `http_requests_total`, `http_request_duration_*` | Requests and latency per route and status |
+| `legalease_chat_requests_total{outcome,lang}` | Exchanges: `answered`, `abstained` or `error` |
+| `legalease_chat_duration_seconds` | Time spent in the RAG pipeline |
+| `legalease_chat_confidence{lang}` | Confidence shown with each answer |
+| `legalease_chat_citations_total`, `legalease_chat_verified_citations_total` | Quotes checked, and found in the cited passage |
+| `legalease_feedback_total{rating}` | Thumbs up and down (a changed rating counts again) |
+
+Only `/chat` and `/chat/stream` are counted: not the public bot, not MCP. `lang` is `fr`, `ar`, `en`, `darija` or
+`other`. Counters start again at zero when the API restarts; `ai_query_logs` keeps the history. Staging and prod
+report the quality metrics once an image that has them is deployed there.
+
+The **Model quality** row of the dashboard shows outcome shares, verified citations, confidence, ratings and
+languages. The empty **Data drift** row is for Evidently: drift metrics would join the ones above, with their rules
+in a new file in `monitoring/rules/`.
+
+### Alerts
+
+| Alert | Fires when | Default threshold |
+|---|---|---|
+| `ApiDown` | An API that answered in the last 24 h cannot be reached, for 1 min | |
+| `HighChatLatency` | 95th percentile of the chat latency over 5 min is too high, for 1 min | 30 s |
+| `HighChatErrorRate` | Share of failed exchanges over 10 min is too high, for 1 min | 10 % |
+| `HighAbstentionRate` | Share of abstentions over 10 min is too high, for 1 min | 40 % |
+| `LowVerifiedCitationRatio` | Share of quotes found in the cited passage over 10 min is too low, for 1 min | 70 % |
+
+On a CPU-only laptop real answers can take 25 s, hence the 30 s threshold. The latency alert fires after the 95th percentile has been too high for **1 minute**, a short duration chosen so that
+it can be shown in a demo. In real use, raise its `for:` in `alerts.yml` (for example to `5m`) so that a short slow
+spell does not send an email.
+
+The last three need at least 5 exchanges (for the last one, 5 answers) in the 10 minutes, so that one bad answer
+does not send an email. Thresholds are in [monitoring/rules/thresholds.yml](monitoring/rules/thresholds.yml); after
+a change run `docker compose restart prometheus`. Time windows and durations are in
+[monitoring/rules/alerts.yml](monitoring/rules/alerts.yml).
+
+**Why there is no alert on confidence.** With the default configuration (E1, no reranker) the confidence *is* the
+share of verified quotes, so the two alerts would always fire together. Confidence is on the dashboard only. With a
+reranker (E2 and later) it also reflects the retrieval score, and an alert on it would then be worth adding. Both
+numbers say that the quotes exist in the cited passages, not that the answer is right (see Known limitations).
+
+### Email notifications
+
+Alertmanager sends an email when an alert starts firing and another when it is resolved. Without the settings below,
+alerts are only shown in the web pages. With Gmail:
+
+1. Turn on 2-Step Verification: <https://myaccount.google.com/security>.
+2. Create an app password: <https://myaccount.google.com/apppasswords>, name it `LegalEase alerts`, and copy the
+   16 characters. Some school and company accounts do not offer this: use a personal account.
+3. `cp monitoring/alertmanager/smtp.env.example monitoring/alertmanager/smtp.env`
+4. In `smtp.env`, set `SMTP_USER` (the Gmail address), `SMTP_PASSWORD` (the app password) and `ALERT_EMAIL_TO`.
+5. `docker compose up -d alertmanager`. `docker compose logs alertmanager` says "Alerts are sent by email."
+
+`smtp.env` is ignored by git. Never commit it; delete the app password in your Google account to revoke it.
+
+### Test the alerts
+
+Start `docker compose up -d` and wait until `http://localhost:8000/health` is `ok`. The script creates a
+`demo-alerts-…` account and asks questions through the real API, so it uses your Groq quota. An alert shows as
+*pending*, then *firing* about one to two minutes later; the email follows within seconds.
+
+| Alert | Trigger | Back to normal |
+|---|---|---|
+| `ApiDown` | `docker compose stop api` | `docker compose start api` |
+| `HighChatErrorRate` | `docker compose -f docker-compose.yml -f monitoring/demo/compose.badkey.yml up -d api`, then `python backend/scripts/demo_alerts.py` | `docker compose up -d api` |
+| `HighAbstentionRate` | `python backend/scripts/demo_alerts.py --off-topic --count 10` | wait 10 min |
+| `HighChatLatency`, `LowVerifiedCitationRatio` | `docker compose -f docker-compose.yml -f monitoring/demo/compose.demo.yml up -d prometheus`, then `python backend/scripts/demo_alerts.py` | `docker compose up -d prometheus` |
+
+- Wait for `/health` to be `ok` again after restarting the API.
+- A ratio is computed over everything in the last 10 minutes: earlier good answers can keep it under the threshold.
+- The demo thresholds make latency and verified citations fire on normal answers. Go back to the real ones after.
+- Add `--rate up` or `--rate down` to fill the feedback panels.
+
+To remove the demo accounts and their chats from the dev database:
+
+```sql
+DELETE FROM ai_feedback   WHERE user_id IN (SELECT id FROM users WHERE username LIKE 'demo-alerts-%');
+DELETE FROM ai_query_logs WHERE user_id IN (SELECT id FROM users WHERE username LIKE 'demo-alerts-%');
+DELETE FROM users         WHERE username LIKE 'demo-alerts-%';
+```
+
+Run it with `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`.
+
+### Testing the rules
+
+The rules have unit tests, with made-up series and no running stack (PowerShell: `${PWD}` works as is):
+
+```bash
+docker run --rm --entrypoint promtool -v "${PWD}/monitoring:/m" -w /m prom/prometheus:v3.16.0 test rules tests/alerts_test.yml
+```
 
 ### Langfuse traces
 

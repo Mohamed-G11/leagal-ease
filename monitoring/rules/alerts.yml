@@ -1,0 +1,68 @@
+# Thresholds are in thresholds.yml. Every alert carries the `env` label: dev, staging or prod.
+groups:
+  - name: availability
+    rules:
+      - alert: ApiDown
+        # Only an API that answered in the last 24 h: staging and prod may never have been deployed on this machine.
+        expr: up{job="legalease-api"} == 0 and max_over_time(up{job="legalease-api"}[24h]) == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.env }}: the API is down"
+          description: "Prometheus has not reached the {{ $labels.env }} API for 1 minute."
+
+      - alert: HighChatLatency
+        expr: >-
+          histogram_quantile(0.95, sum by (env, le) (rate(legalease_chat_duration_seconds_bucket[5m])))
+          > scalar(legalease:threshold:p95_latency_seconds)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.env }}: chat answers are slow"
+          description: "95th percentile of the chat latency over 5 minutes: {{ $value | humanizeDuration }}."
+
+      - alert: HighChatErrorRate
+        expr: >-
+          sum by (env) (increase(legalease_chat_requests_total{outcome="error"}[10m]))
+          / sum by (env) (increase(legalease_chat_requests_total[10m]))
+          > scalar(legalease:threshold:error_ratio)
+          and sum by (env) (increase(legalease_chat_requests_total[10m]))
+          >= scalar(legalease:threshold:min_exchanges)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.env }}: chat requests are failing"
+          description: "{{ $value | humanizePercentage }} of the exchanges of the last 10 minutes failed."
+
+  - name: model-quality
+    rules:
+      - alert: HighAbstentionRate
+        expr: >-
+          sum by (env) (increase(legalease_chat_requests_total{outcome="abstained"}[10m]))
+          / sum by (env) (increase(legalease_chat_requests_total[10m]))
+          > scalar(legalease:threshold:abstention_ratio)
+          and sum by (env) (increase(legalease_chat_requests_total[10m]))
+          >= scalar(legalease:threshold:min_exchanges)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.env }}: the assistant often finds no answer"
+          description: "{{ $value | humanizePercentage }} of the exchanges of the last 10 minutes were abstentions."
+
+      - alert: LowVerifiedCitationRatio
+        expr: >-
+          sum by (env) (increase(legalease_chat_verified_citations_total[10m]))
+          / sum by (env) (increase(legalease_chat_citations_total[10m]))
+          < scalar(legalease:threshold:verified_citation_ratio)
+          and sum by (env) (increase(legalease_chat_requests_total{outcome="answered"}[10m]))
+          >= scalar(legalease:threshold:min_exchanges)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.env }}: quotes are not found in the cited passages"
+          description: "Only {{ $value | humanizePercentage }} of the quotes of the last 10 minutes were verified."

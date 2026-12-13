@@ -1,0 +1,15 @@
+# Demo thresholds, used instead of rules/thresholds.yml (README, "Test the alerts").
+# Latency and verified citations are set so that normal answers cross them.
+groups:
+  - name: thresholds
+    rules:
+      - record: legalease:threshold:p95_latency_seconds
+        expr: vector(0.5)
+      - record: legalease:threshold:error_ratio
+        expr: vector(0.10)
+      - record: legalease:threshold:abstention_ratio
+        expr: vector(0.40)
+      - record: legalease:threshold:verified_citation_ratio
+        expr: vector(1.01)
+      - record: legalease:threshold:min_exchanges
+        expr: vector(3)

@@ -1,0 +1,6 @@
+# The dev API with a wrong Groq key, so that every chat request fails. Your .env is not touched.
+# docker compose -f docker-compose.yml -f monitoring/demo/compose.badkey.yml up -d api
+services:
+  api:
+    environment:
+      GROQ_API_KEY: demo-invalid-key

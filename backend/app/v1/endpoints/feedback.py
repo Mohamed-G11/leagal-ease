@@ -10,6 +10,7 @@ from app.core.dependencies import get_current_user
 from app.models.analytics import AIFeedback
 from app.models.chat import ChatConversation, ChatMessage, MessageRole
 from app.models.user import User
+from app.monitoring import feedback as feedback_counter
 
 router = APIRouter(prefix="/ai/feedback", tags=["AI Feedback"])
 
@@ -66,6 +67,7 @@ async def submit_feedback(
     )
     db.add(feedback)
     db.commit()
+    feedback_counter.labels(rating=req.rating).inc()
     return {"status": "saved", "rating": req.rating}
 
 
