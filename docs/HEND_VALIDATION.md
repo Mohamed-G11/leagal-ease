@@ -14,11 +14,12 @@ cache, set `$env:DVC_SITE_CACHE_DIR = "$PWD/.dvc/tmp/site-cache"`. A fresh local
 clone restored all three targets from a local rehearsal remote and `dvc status`
 reported them up to date. This does not verify DagsHub.
 
-DagsHub requires the repository owner to provide or confirm the exact commands
-under **Remote > Data > DVC** and write access. Set authentication with the
-`--local` commands shown there; never commit `.dvc/config.local`. After the
-remote is configured, run `dvc push`, then in a fresh checkout `dvc pull` and
-`dvc status`. Neither remote push nor pull has yet been verified.
+The default `dagshub` remote uses the repository endpoint following DagsHub's
+documented S3 convention. Confirm it against **Remote > Data > DVC** in the
+repository UI. Set authentication with the `--local` commands shown there;
+never commit `.dvc/config.local`. Once authenticated, run `dvc push`, then in a
+fresh checkout `dvc pull` and `dvc status`. Neither remote push nor pull has yet
+been verified.
 
 ## Corpus and mapping
 
