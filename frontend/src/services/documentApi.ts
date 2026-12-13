@@ -1,5 +1,6 @@
 // src/services/documentApi.ts
 import api from './api';
+import { API_URL } from '../config';
 import type { StepDocument } from '../types/procedure';
 
 export const documentApi = {
@@ -22,8 +23,7 @@ export const documentApi = {
   /** Trigger a file download (opens browser save dialog) */
   download: (docId: number, filename: string): void => {
     const token = localStorage.getItem('access_token');
-    const baseUrl = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api/v1';
-    const url = `${baseUrl}/documents/${docId}/download`;
+    const url = `${API_URL}/documents/${docId}/download`;
 
     // Create a temporary anchor with auth header workaround via fetch + blob
     fetch(url, { headers: { Authorization: `Bearer ${token}` } })

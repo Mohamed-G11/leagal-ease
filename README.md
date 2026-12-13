@@ -19,8 +19,8 @@ University capstone project, AI Engineering course.
 - **Procedure tracking:** step-by-step timelines, deadlines and reminders, document uploads, teammates, admin pages.
 - **Model registry:** the API serves the `champion` pipeline from MLflow and switches without a redeploy.
 - **MCP server:** the corpus as tools for any MCP client (demo with the MCP Inspector).
-- **Operations:** request log, user feedback, Prometheus metrics, Grafana dashboard, Langfuse traces, CI and image
-  publishing.
+- **Operations:** request log, user feedback, Prometheus metrics, Grafana dashboard, Langfuse traces, CI, image
+  publishing, staging and prod environments with automatic rollback.
 
 ## Architecture
 
@@ -55,12 +55,12 @@ flowchart LR
     api -- traces --> LF[Langfuse]
 
     subgraph cicd[CI/CD]
-        GHA["GitHub Actions<br/>lint, test, build"] --> GHCR["GHCR<br/>API image"]
+        GHA["GitHub Actions<br/>lint, test, build"] --> GHCR["GHCR<br/>API and frontend images"]
     end
-    GHCR -. image .-> api
+    GHCR -- "deploy script" --> ENV["staging, then prod"]
 ```
 
-Dashed lines are planned (E3) or manual (nothing deploys the published image).
+Dashed lines are planned (E3). Deployment is described in [Deployment](#deployment).
 
 ## Quick start
 
@@ -107,6 +107,141 @@ Every port is bound to `127.0.0.1`: other machines on the network cannot reach t
 
 `/health` should then report `"status": "ok"`.
 
+## Deployment
+
+| Environment | Runs | Web | API | Qdrant | Configuration |
+|---|---|---|---|---|---|
+| dev | your working copy, built locally (`docker compose up -d --build`) | 5173 | 8000 | 6333 | `.env` |
+| staging | published images, by tag | 5273 | 8100 | 6433 | `.env.staging` |
+| prod | published images, by tag | 5373 | 8200 | 6533 | `.env.prod` |
+
+Everything runs on one machine, bound to `127.0.0.1`. Staging and prod have their own containers, PostgreSQL,
+Qdrant, uploads, database password and `SECRET_KEY`. They share the model cache (weights only) and, if you choose,
+the Groq key and the Langfuse project (traces are labelled `staging` or `prod`). Neither runs Prometheus,
+Grafana or MCP.
+
+**Memory** (measured with E1, after one question). Each API uses about 0.85 GB of its own, plus 1.3 GB of model file
+that the system keeps in its file cache. Environments read that file from the same volume, so it should be loaded
+once. `docker stats` leaves it out and shows under 1 GB. Allow about 4 GB for staging and prod together, their
+databases included, and stop dev (`docker compose stop`) if memory is short. E2 was not measured and needs more.
+
+**Model registry.** MLflow is off in staging and prod: they serve the `RAG_CONFIG` of their image, so a tag decides
+everything and a rollback is complete. **Show the registry (champion alias, reload) in dev.**
+
+### The path of a change
+
+1. A pull request is merged into `main`. CI has run on it.
+2. CD publishes `ghcr.io/mohamed-g11/leagal-ease-api` and `-frontend`, tagged with the commit SHA and `latest`, then
+   moves the `staging` tag of the API image to that commit.
+3. Staging receives the SHA, by hand or with `watch`.
+4. After checking staging, `promote` puts the same images in prod.
+
+GitHub Actions cannot reach your machine, so staging pulls: nothing from outside can start a command on it.
+
+### First setup
+
+You need Docker, Python 3.11 and a clone of the repository. The commands are for PowerShell; elsewhere, replace
+`.\deploy\deploy.ps1` with `python deploy/deploy.py`. If Windows refuses to run the script, use
+`powershell -ExecutionPolicy Bypass -File .\deploy\deploy.ps1 ...`.
+
+1. **Images.** The API package is public. GitHub usually creates a new package as private: after the first CD run,
+   open the `leagal-ease-frontend` package settings on GitHub and make it public. To keep it private instead, run
+   `docker login ghcr.io -u <user>` once with a token that has only `read:packages`. Never put it in a file of the
+   repository.
+2. **Settings.** Create `.env.staging` and `.env.prod` (git-ignored) from their `.example` templates, with random
+   passwords. Then open each and set `GROQ_API_KEY`:
+
+   ```powershell
+   .\deploy\deploy.ps1 init staging
+   .\deploy\deploy.ps1 init prod
+   ```
+
+3. **Index.** Each environment has an empty Qdrant. Copy the dev index into it, with the dev Qdrant running:
+
+   ```powershell
+   docker compose start qdrant       # dev Qdrant only
+   .\deploy\deploy.ps1 seed staging
+   .\deploy\deploy.ps1 seed prod
+   ```
+
+   `seed` replaces the `legalease_e1` collection of the target. If an image uses another collection, pass
+   `--collection` and index it first.
+
+### Deploy, promote, roll back
+
+```powershell
+.\deploy\deploy.ps1 deploy staging <commit sha>   # a short SHA works in a clone that has the commit
+.\deploy\deploy.ps1 promote                       # staging's current tag to prod
+.\deploy\deploy.ps1 rollback prod                 # back to the previous tag
+.\deploy\deploy.ps1 status                        # tags and health of both
+```
+
+`deploy` pulls the images, backs up the database, runs the migrations with the new image, starts it and runs a smoke
+test:
+
+- `/health` must report PostgreSQL, Qdrant, pipeline and Groq key all good (the status code alone is not enough:
+  it is 200 even when the pipeline has failed). It waits up to `--timeout` seconds, 900 by default, because the very
+  first start downloads the model.
+- A login with an unknown user must be refused (`/api/v1` routing and database).
+- The web app must answer and point at this environment's API.
+
+It never calls the chat or Groq, so it does not prove the Groq key works: ask one question in staging before
+promoting.
+
+**If the smoke test fails**, the script prints the API's last log lines, restarts the previous tag, tests it, and
+exits with code 1. A first deployment that fails is stopped. **If the migration fails**, nothing is restarted and
+the running version stays.
+
+**Promotion rule.** Prod only accepts a tag recorded as having passed staging on this machine, with the same image
+digests. `promote` takes staging's current tag; `deploy prod <tag>` accepts any tag that passed.
+
+The record is in `deploy/state/<environment>.json` (current tag, previous tag, tags that passed or failed). It is
+local and git-ignored: deploy from one machine.
+
+To stop an environment: `docker compose -p legalease-staging stop`. Start it again with `... start`.
+Do not use `down -v`: it deletes the database and the index.
+
+### Automatic staging
+
+```powershell
+.\deploy\deploy.ps1 watch staging                  # checks every 5 minutes (--interval seconds)
+.\deploy\deploy.ps1 watch staging --once           # one check, for Windows Task Scheduler
+```
+
+It deploys each new `main` build once, with the same smoke test and rollback. A build that failed is not retried:
+deploy it by hand after fixing the cause. Watching means running whatever is merged into `main`, so keep reviews on
+pull requests. Prod is never automatic.
+
+A self-hosted GitHub runner was rejected: on a public repository, a pull request from a stranger could run code on
+the machine that holds the env files.
+
+### Database migrations and rollback
+
+**Migrations are forward-only.** A rollback changes the images and leaves the schema as it is. It runs no
+`alembic` command: an older image does not know newer revisions.
+
+So every migration must be **additive**, such that the previous release still works on the new schema:
+
+- Allowed: a new table, a new column that is nullable or has a server default, a new index.
+- Not in one release: dropping or renaming a column or table, changing a type, adding a constraint that old code
+  breaks. Do it in two releases: first add the new shape and stop using the old one, remove it later.
+
+Nothing enforces this rule: check it in review. A migration that breaks it can make the rolled-back release fail,
+and the smoke test only covers a small part of the API.
+
+**Backups.** Before migrating a running environment, `deploy` saves a dump in `deploy/backups/<environment>/`
+(the last 10 are kept). They contain user data. Restoring one **loses everything written since**, so it is a last
+resort, done by hand:
+
+```powershell
+docker compose -p legalease-prod stop api
+docker cp deploy\backups\prod\<file>.dump legalease-prod-postgres-1:/tmp/restore.dump
+docker exec legalease-prod-postgres-1 sh -c 'pg_restore --clean --if-exists --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB" /tmp/restore.dump'
+docker compose -p legalease-prod start api
+```
+
+Rollback does not restore the Qdrant index or uploaded files.
+
 ## Configuration
 
 Everything is read from `.env` at run time; it is never committed or copied into an image. Compose replaces
@@ -129,7 +264,8 @@ Everything is read from `.env` at run time; it is never committed or copied into
 | `LANGFUSE_CAPTURE_TEXT` | no | `true` also sends question, answer and prompt text to Langfuse |
 | `GRAFANA_ADMIN_PASSWORD` | for Grafana | Password of the `admin` user, stored at Grafana's first start |
 | `FRONTEND_PORT` | no | Host port of the web app, default 5173 |
-| `VITE_API_URL` | no | API address for the frontend when it is built from source (see Known limitations) |
+| `VITE_API_URL` | no | API address for the frontend when it is built from source |
+| `API_URL` | no | API address given to the frontend container when it starts |
 
 ## Using the API
 
@@ -375,15 +511,6 @@ cd frontend && npm run lint && npm run build
 CI (`.github/workflows/ci.yml`) runs these on every pull request, plus the migrations on PostgreSQL (upgrade,
 downgrade, upgrade, and a check that models and migrations agree). The frontend has no automated tests.
 
-### Published image
-
-Every push to `main` builds the API image and publishes it to GitHub Container Registry
-(`.github/workflows/cd.yml`), tagged with the commit SHA and `latest`. Nothing is deployed.
-
-```bash
-docker pull ghcr.io/mohamed-g11/leagal-ease-api:latest
-```
-
 ### Dependencies
 
 - `requirements.txt`: pinned runtime dependencies. `requirements-dev.txt` adds pytest, httpx and ruff.
@@ -444,8 +571,8 @@ Component notes: [E0](docs/README_E0.md), [E1](docs/README_E1.md), [E2](docs/REA
 - Anything sent to Langfuse is not erased when a conversation is deleted.
 
 **Platform**
-- The welcome bot calls `http://127.0.0.1:8000`, whatever `VITE_API_URL` says, so it only works on the machine that
-  runs the API.
+- The web app calls the API at `http://127.0.0.1` in every environment, so it only works on the machine that runs it.
+- Staging and prod are on one machine: this separates their data, not their hardware failures.
 - One API process: the rate limit and the loaded model are per process.
 - With Qdrant in local mode (no `QDRANT_URL`), the served model cannot be switched without a restart.
 - The chat page lists at most 100 conversations, and searches their titles only.

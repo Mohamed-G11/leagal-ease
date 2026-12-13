@@ -1,0 +1,76 @@
+# Staging and prod: published images only, nothing is built here.
+# Do not run it by hand: deploy/deploy.py sets the variables, the project name and the env file.
+# Dev stays the docker-compose.yml at the repository root.
+name: legalease-${DEPLOY_ENV:?use deploy/deploy.py}
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  postgres:
+    <<: *restart
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  qdrant:
+    <<: *restart
+    image: qdrant/qdrant:v1.20.0
+    ports:
+      - "127.0.0.1:${QDRANT_PORT:?}:6333" # no password: local only. Used by the seed command.
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  api:
+    <<: *restart
+    image: ${IMAGE_PREFIX:?}-api:${IMAGE_TAG:?}
+    env_file:
+      - path: ../.env.${DEPLOY_ENV}
+    environment:
+      DATABASE_URL: postgresql+psycopg2://@postgres:5432/${POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      QDRANT_URL: http://qdrant:6333
+      # No model registry here: the image tag alone decides what is served, so a rollback is complete.
+      MLFLOW_TRACKING_URI: ""
+      LANGFUSE_TRACING_ENVIRONMENT: ${DEPLOY_ENV}
+      HF_HUB_DISABLE_XET: "1"
+      DISABLE_SAFETENSORS_CONVERSION: "1"
+    ports:
+      - "127.0.0.1:${API_PORT:?}:8000"
+    volumes:
+      - hf_cache:/home/app/.cache/huggingface
+      - api_uploads:/srv/backend/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+
+  frontend:
+    <<: *restart
+    image: ${IMAGE_PREFIX}-frontend:${IMAGE_TAG}
+    environment:
+      API_URL: http://127.0.0.1:${API_PORT}/api/v1 # written to /config.js when the container starts
+    ports:
+      - "127.0.0.1:${WEB_PORT:?}:80"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  qdrant_data:
+  api_uploads:
+  # Model weights only, shared with dev so that they are downloaded once.
+  hf_cache:
+    external: true
+    name: ${HF_CACHE_VOLUME:?}
