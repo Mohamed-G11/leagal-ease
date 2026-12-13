@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import importlib.metadata
 import json
+import logging
 import math
 import os
 import time
@@ -123,6 +124,8 @@ async def run(args):
 
 
 def main():
+    # Provider and validation libraries can log request details containing credentials.
+    logging.disable(logging.CRITICAL)
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("config", "dataset", "ids", "output"):
         p.add_argument(f"--{name}", type=Path, required=True)

@@ -1,6 +1,7 @@
 """Summarize checkpoints and optionally log their aggregate metrics to MLflow."""
 import argparse
 import json
+import logging
 import os
 import statistics
 from pathlib import Path
@@ -31,6 +32,8 @@ def summarize(folder):
 
 
 def main():
+    # DagsHub client failures can include request details; use sanitized errors below.
+    logging.disable(logging.CRITICAL)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--log-mlflow", action="store_true")

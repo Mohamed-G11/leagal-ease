@@ -121,7 +121,9 @@ create a scheduler; the team's existing Prefect flow owns orchestration.
 python -m app.evaluation.improvement --report ../eval_output_2/corpus-drift/corpus-drift.json --config ../experiments/E1_hybrid_rag/hend-evaluation.yaml --pdf-dir ../data/sprint4-official-laws --dataset $env:LEGALEASE_REVIEWED_DATASET --min-share 0.5
 ```
 
-Set `LEGALEASE_REVIEWED_DATASET` to the reviewed retrieval JSONL. The adapter's
-gate is unit-tested with a fake flow; it has not been run with Prefect, Qdrant,
-or a reviewed dataset. A drift alert is a prompt for review, not proof that
-reindexing will improve retrieval quality.
+Set `LEGALEASE_REVIEWED_DATASET` to the reviewed retrieval JSONL. The adapter
+was tested against the team's real Prefect flow in its local test harness, using
+fake embeddings, temporary local Qdrant and fixture labels; registration was
+disabled. It has not been run with Docker Qdrant or human-reviewed labels. A
+drift alert is a prompt for review, not proof that reindexing will improve
+retrieval quality.
