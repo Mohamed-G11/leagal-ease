@@ -1,5 +1,26 @@
 # Hend integration validation
 
+## Colab continuation, 2026-12-14
+
+`LegalEase_Final_Validation.ipynb` prepares a high-RAM Colab runtime, restores
+the DVC data using Colab Secrets, starts isolated Qdrant, runs BGE-M3 ingestion
+twice, checks a fingerprint of stored points, and runs the existing E1/E2
+RAGAS runner in separate processes. It exports the actual logs, index evidence,
+retrieval examples, checkpoints and comparison. CPU and batch size settings
+are adjusted for execution; the models and experiment methodology are retained.
+Follow the notebook's first cell to configure secrets and inspect the exported
+files before sharing them. A completed run still requires review of retrieval
+relevance and any errors or excluded samples. The notebook has not yet been
+executed in Colab; it does not establish ingestion or evaluation results.
+
+On 2026-12-14 the local Qdrant health check passed and its collection list was
+empty. Available host physical memory was 455,172 KiB, so model execution was
+deferred to Colab. The local focused E0/E1/E2, mapping and evaluation checkpoint
+suite passed 23 tests with one warning. PRs #21 and #25 each had both CI jobs
+passing at heads `c1258da` and `25abc86`, respectively. GitHub's comparison
+reported that these heads diverged (PR #25 was 42 commits ahead and one behind
+PR #21); review integration rather than merging both blindly.
+
 ## Docker validation on 2026-12-13
 
 Docker Engine 29.2.1 was reachable. An isolated Qdrant v1.20.0 container
