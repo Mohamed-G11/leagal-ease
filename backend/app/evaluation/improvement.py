@@ -32,7 +32,7 @@ def start_if_drift(report, config, pdf_dir, dataset, min_share=0.5, flow=None):
     ) or len({r["id"] for r in rows}) != len(rows):
         raise ValueError("A nonempty, reviewed document/page evaluation dataset is required")
     if flow is None:
-        # This module exists after the team's Prefect PR is integrated.
+        # Delegate orchestration to the team's existing flow.
         from app.orchestration.flow import legalease_pipeline
 
         flow = legalease_pipeline

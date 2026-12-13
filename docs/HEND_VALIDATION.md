@@ -1,6 +1,6 @@
 # Hend integration validation
 
-The integration is based on `main` at `c5dbd34`. The three draft PRs are stacked:
+The combined integration includes `main` through `8094d6e`. The three draft PRs are stacked:
 data, ingestion, then mapping. The original Sprint 4 branch, local commits and
 checkpoints are preserved. The team pipeline is unchanged.
 PR #25 targets `main` as a combined draft so CI can check the complete series;
@@ -102,10 +102,9 @@ are in the ignored `eval_output_2/drift-self-check` and `drift-shift-check`
 directories. Its `run` function can be called from a Prefect task without
 changing the existing flow's gates.
 
-The team's Prefect implementation is in open PR #20 / branch
-`feat/e3-prefect`, not yet in `main`. Its existing flow uses corpus fingerprints,
-evaluation quality gates and registry promotion. Once that PR and these changes
-are integrated, the optional adapter invokes that flow only when the drift share
+The team's Prefect implementation was merged in PR #20. Its existing flow uses
+corpus fingerprints, evaluation quality gates and registry promotion. The
+optional adapter invokes that flow only when the drift share
 meets the threshold. It requires a nonempty human-reviewed retrieval dataset,
 `QDRANT_URL` and an isolated collection named `legalease_hend_*`; it disables
 collection recreation, registration and promotion. Use a new isolated
