@@ -66,3 +66,24 @@ def test_state_file_survives_corruption(tmp_path: Path):
     bad = tmp_path / "s.json"
     bad.write_text("{not json", encoding="utf-8")
     assert steps.load_state(bad) == {}
+
+
+def test_preflight_fails_fast_on_missing_key_or_file(tmp_path, monkeypatch):
+    cfg = ExperimentConfig()
+    cfg.query_transform.enabled = True
+    files = [tmp_path / n for n in ("cfg.yaml", "seed.jsonl")]
+    for f in files:
+        f.write_text("x", encoding="utf-8")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)
+    with pytest.raises(steps.ConfigError, match="GROQ_API_KEY"):
+        steps.preflight(cfg, files[0], tmp_path, files[1], generation=False)
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    steps.preflight(cfg, files[0], tmp_path, files[1], generation=False)  # ok now
+    with pytest.raises(steps.ConfigError, match="dataset not found"):
+        steps.preflight(cfg, files[0], tmp_path, tmp_path / "missing.jsonl", generation=False)
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", "https://dagshub.com/x/y.mlflow")
+    monkeypatch.delenv("MLFLOW_TRACKING_PASSWORD", raising=False)
+    with pytest.raises(steps.ConfigError, match="DagsHub"):
+        steps.preflight(cfg, files[0], tmp_path, files[1], generation=False)
+    assert not steps.is_transient(steps.ConfigError("x"))

@@ -153,4 +153,5 @@ class Generator:
             max_tokens=self.cfg.max_tokens,
             response_format={"type": "json_object"},
         )
-        return parse_answer(response.choices[0].message.content, chunks, lang)
+        answer = parse_answer(response.choices[0].message.content, chunks, lang)
+        return answer.model_copy(update={"context": list(chunks)})  # what [1], [2]... refer to

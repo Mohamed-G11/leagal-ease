@@ -22,8 +22,32 @@ class TooManyFailedDocuments(Exception):
     """Too large a share of the corpus failed: indexing would silently lose too much content."""
 
 
+class ConfigError(Exception):
+    """Something the run needs is missing (API key, file): fail in seconds, before any heavy work."""
+
+
 class QualityGateError(Exception):
     """The evaluation ran but scores are below the absolute minimum: nothing is registered."""
+
+
+# ------------------------------------------------------------------ preflight
+def preflight(cfg: ExperimentConfig, config_path: Path, pdf_dir: Path, dataset: Path, generation: bool) -> None:
+    """Check everything the run needs BEFORE loading models and indexing (minutes of work).
+    A missing key would otherwise only show up at the evaluation step."""
+    import os
+
+    problems = []
+    for label, path in (("config", config_path), ("PDF folder", pdf_dir), ("dataset", dataset)):
+        if not path.exists():
+            problems.append(f"{label} not found: {path}")
+    needs_groq = generation or cfg.query_transform.enabled or cfg.agent.enabled
+    if needs_groq and not os.getenv("GROQ_API_KEY"):
+        problems.append("GROQ_API_KEY is not set (needed by query rewriting / generation)")
+    if os.getenv("MLFLOW_TRACKING_URI", "").startswith("https://dagshub.com") and not (
+            os.getenv("MLFLOW_TRACKING_USERNAME") and os.getenv("MLFLOW_TRACKING_PASSWORD")):
+        problems.append("DagsHub tracking URI set but MLFLOW_TRACKING_USERNAME / PASSWORD missing")
+    if problems:
+        raise ConfigError("; ".join(problems))
 
 
 # ------------------------------------------------------------------ continuous training trigger
@@ -85,7 +109,7 @@ TRANSIENT_HTTP = {408, 409, 425, 429, 500, 502, 503, 504}
 def is_transient(exc: BaseException) -> bool:
     """Worth retrying: network problems, rate limits (Groq 429), server errors (DagsHub 5xx),
     model download hiccups. Not worth retrying: bad config, bad data, a failed quality gate."""
-    if isinstance(exc, (DocumentError, TooManyFailedDocuments, QualityGateError,
+    if isinstance(exc, (DocumentError, TooManyFailedDocuments, QualityGateError, ConfigError,
                         ValueError, KeyError, TypeError, FileNotFoundError)):
         return False
     if isinstance(exc, (ConnectionError, TimeoutError)):

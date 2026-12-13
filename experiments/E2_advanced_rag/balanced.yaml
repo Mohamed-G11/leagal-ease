@@ -1,0 +1,42 @@
+# E2 balanced — full E2 quality (20 candidates, all query variants), only max_length cut to 512 for speed
+name: E2_advanced_balanced
+
+embedding:
+  model: BAAI/bge-m3
+  batch_size: 16
+
+qdrant:
+  path: ./qdrant_local
+  collection: legalease_e1
+
+chunking:
+  max_tokens: 500
+  overlap_tokens: 50
+
+retrieval:
+  mode: hybrid
+  top_k: 5
+  prefetch_k: 20
+  bm25: {k1: 1.2, b: 0.75, avg_len: 256}
+
+query_transform:
+  enabled: true
+  model: openai/gpt-oss-20b
+
+reranker:
+  enabled: true
+  model: BAAI/bge-reranker-v2-m3
+  candidates_k: 20      # fast.yaml used 10: the right chunk fell out of the pool (MRR 0.55)
+  max_length: 512       # was 1024
+  query_mode: all       # rerank with every variant: keeps Arabic / Darija questions well scored
+
+compression:
+  enabled: true
+  min_score: 0.05
+  keep_at_least: 1
+
+llm:
+  provider: groq
+  model: openai/gpt-oss-120b
+  temperature: 0.0
+  max_tokens: 2048

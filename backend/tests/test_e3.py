@@ -144,3 +144,33 @@ def test_agent_llm_never_raises():
     llm = AgentLLM(ExperimentConfig().agent, client=Broken())
     assert llm.analyze("q") == {"lang": None, "intent": "legal", "queries": ["q"]}
     assert llm.alternative_queries("q", ["q"]) == []
+
+
+def test_answer_context_is_exactly_what_the_llm_numbered():
+    """Grading drops chunks and follow_refs adds one: [n] must point into THAT list (API numbering)."""
+    ref = chunk("loi_p4_0", "Article 12 - Le registre est tenu par le Centre national.", 0.2, page=4)
+    pipe, groq = make(retriever=FakeRetriever(base_hits=[ref]))
+    ans = pipe.answer("Quel délai ?")
+    ids = [c.chunk.chunk_id for c in ans.context]
+    assert ids == ["loi_p2_0", "loi_p4_0"]  # graded chunk + followed reference, in prompt order
+    prompt = groq.calls[-1][-1]["content"]
+    assert prompt.index('n="1"') < prompt.index("Toute société") < prompt.index('n="2"') < prompt.index("Article 12 -")
+    assert "context" not in ans.model_dump()  # internal: not in API JSON
+
+
+def test_api_numbering_and_verification_use_answer_context(monkeypatch):
+    import os
+
+    os.environ.setdefault("DATABASE_URL", "sqlite:///./_t.db")
+    os.environ.setdefault("SECRET_KEY", "test")
+    from app.services import chat
+
+    ref = chunk("loi_p4_0", "Article 12 - Le registre est tenu par le Centre national.", 0.2, page=4)
+    two = {"status": "answered", "answer": "Dix jours [1], tenu par le Centre [2].",
+           "citations": [{"source": 1, "quote": "dans un délai de dix jours"},
+                         {"source": 2, "quote": "tenu par le Centre national"}]}
+    pipe, _ = make(retriever=FakeRetriever(base_hits=[ref]), groq=ScriptedGroq(two))
+    ans = pipe.answer("Quel délai ?")
+    chat.retrieved_chunks.set(())  # the API recorded nothing for the reference: context must suffice
+    assert [c["number"] for c in chat.numbered_citations(ans)] == [1, 2]
+    assert chat.verified_citations(ans) == 2
