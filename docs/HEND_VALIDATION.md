@@ -87,10 +87,13 @@ cd backend
 python -m app.evaluation.corpus_drift --reference ../data/sprint4-processed/legal_chunks.jsonl --current $env:LEGALEASE_CURRENT_CHUNKS --output ../eval_output_2/corpus-drift
 ```
 
-Set `LEGALEASE_CURRENT_CHUNKS` to the current snapshot path. The command's feature
-extraction has a unit test; a complete Evidently report remains unverified until
-the MLOps dependencies are installed. Its `run` function can be called from a
-Prefect task without changing the existing flow's gates.
+Set `LEGALEASE_CURRENT_CHUNKS` to the current snapshot path. A local Evidently
+0.7.23 smoke test compared the 2,736-chunk snapshot with itself and found zero
+drifted features. A deliberately synthetic shift of all four features reported
+four drifted features. These exercise the report, not real-world drift. Reports
+are in the ignored `eval_output_2/drift-self-check` and `drift-shift-check`
+directories. Its `run` function can be called from a Prefect task without
+changing the existing flow's gates.
 
 The team's Prefect implementation is in open PR #20 / branch
 `feat/e3-prefect`, not yet in `main`. Its existing flow uses corpus fingerprints,

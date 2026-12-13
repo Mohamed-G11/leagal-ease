@@ -20,6 +20,14 @@ def features(path):
     return result
 
 
+def drift_summary(report):
+    for metric in report.get("metrics", []):
+        if metric.get("metric_name", "").startswith("DriftedColumnsCount("):
+            value = metric["value"]
+            return {"drifted_features": int(value["count"]), "drift_share": value["share"]}
+    raise ValueError("Evidently report did not contain a drift summary")
+
+
 def run(reference, current, output):
     """Callable by the team's Prefect tasks; it never changes an index or registry."""
     import pandas as pd
@@ -31,10 +39,11 @@ def run(reference, current, output):
         reference_data=pd.DataFrame(reference_rows), current_data=pd.DataFrame(current_rows))
     output.mkdir(parents=True, exist_ok=True)
     snapshot.save_html(str(output / "corpus-drift.html"))
-    (output / "corpus-drift.json").write_text(json.dumps(snapshot.dict(), default=str, indent=2),
+    report = snapshot.dict()
+    (output / "corpus-drift.json").write_text(json.dumps(report, default=str, indent=2),
                                                encoding="utf-8")
     return {"reference_rows": len(reference_rows), "current_rows": len(current_rows),
-            "report": str(output / "corpus-drift.html")}
+            "report": str(output / "corpus-drift.html"), **drift_summary(report)}
 
 
 def main():
