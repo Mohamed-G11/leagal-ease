@@ -21,6 +21,11 @@ never commit `.dvc/config.local`. Once authenticated, run `dvc push`, then in a
 fresh checkout `dvc pull` and `dvc status`. Neither remote push nor pull has yet
 been verified.
 
+On 2026-12-13, both CI jobs passed on PRs #21 and #25. The stacked PRs #22–#24
+did not have separate check runs. DVC remote credentials were absent at the
+last check; the repository-specific endpoint has not been confirmed in the UI.
+No DagsHub DVC transfer or fresh-checkout integrity check has been performed.
+
 ## Corpus and mapping
 
 The existing ingestion path recognizes French and Arabic article headings and
@@ -72,6 +77,8 @@ Use different output directories but the same judge and subset for E1 and E2.
 cd backend
 python -m app.evaluation.ragas_live --config ../experiments/E1_hybrid_rag/hend-evaluation.yaml --dataset ../data/sprint4-evaluation/seed.jsonl --ids ../experiments/E1_hybrid_rag/dev_ids.json --output ../eval_output_2/e1-ragas --corpus-fingerprint $env:LEGALEASE_INDEX_FINGERPRINT
 python -m app.evaluation.ragas_report ../eval_output_2/e1-ragas
+python -m app.evaluation.ragas_live --config ../experiments/E2_advanced_rag/hend-evaluation.yaml --dataset ../data/sprint4-evaluation/seed.jsonl --ids ../experiments/E1_hybrid_rag/dev_ids.json --output ../eval_output_2/e2-ragas --corpus-fingerprint $env:LEGALEASE_INDEX_FINGERPRINT
+python -m app.evaluation.ragas_report ../eval_output_2/e2-ragas
 ```
 
 Repeat with the E2 demo config and a separate output directory. Supply the
@@ -83,9 +90,20 @@ results, set `MLFLOW_TRACKING_URI` to the DagsHub MLflow URI and provide
 experiment; pass `--experiment NAME` to select another existing active experiment.
 It will not create an experiment. Do not publish checkpoint files containing
 questions, answers and contexts without reviewing them. No E1/E2 live RAGAS
-scores or DagsHub MLflow runs have been verified yet. Answer relevancy and
+scores have been verified yet. Answer relevancy and
 retrieval metrics are not reported by this runner; retrieval needs reviewed
 document/page labels.
+
+The configurations share the 16 IDs, corpus, collection, generator, embedding,
+judge and retrieval limits; E2 enables query transformation, reranking and
+compression. E2 also requires its reranker model, which may need additional disk
+space. No model download or live comparison was run under the current disk
+constraint. On Windows, set `$env:PYTHONIOENCODING = 'utf-8'` before MLflow
+commands to avoid a console encoding error when the client prints links.
+
+On 2026-12-13, DagsHub MLflow read and write were verified in the existing
+`legalease-rag` experiment. The [finished connectivity-only run](https://dagshub.com/Mohamed-G11/leagal-ease.mlflow/#/experiments/0/runs/204a21c472b94688963cca032ae0b639)
+has the parameter `validation_type=connectivity_only`; it is not an evaluation.
 
 The RAGAS 0.4.4 metric constructors and `ascore` signatures were checked in a
 lightweight environment without making a provider request. That environment
@@ -130,3 +148,21 @@ fake embeddings, temporary local Qdrant and fixture labels; registration was
 disabled. It has not been run with Docker Qdrant or human-reviewed labels. A
 drift alert is a prompt for review, not proof that reindexing will improve
 retrieval quality.
+
+The team's term "continuous training" here means scheduled corpus-change
+detection, reindexing, evaluation and gated registry promotion. Neither the
+existing flow nor this adapter fine-tunes BGE-M3 model weights.
+
+## Five-minute demonstration
+
+1. Show PR #25 and the passing CI checks; explain that it is a draft and the
+   smaller PRs provide focused review.
+2. Show `dvc remote list` and the three DVC targets. Explain that the local
+   fresh-clone rehearsal passed, while DagsHub transfer awaits credentials.
+3. Open the connectivity-only MLflow run linked above, and distinguish it from
+   a real evaluation run.
+4. Open `eval_output_2/drift-self-check/corpus-drift.html` and the synthetic
+   `drift-shift-check` report. Explain their 0/4 and 4/4 feature results.
+5. Show the E1/E2 commands and shared fixed subset above. Explain that live
+   scores require an isolated Qdrant index, available models and a rotated key;
+   no scores have been fabricated.
