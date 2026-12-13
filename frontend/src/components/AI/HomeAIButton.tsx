@@ -2,6 +2,7 @@
 // Public chatbot on the Home page — explains LegalEase Tunisia to visitors
 // No login required — uses Groq API via backend public endpoint
 import { useState, useRef, useEffect } from 'react';
+import { API_URL } from '../../config';
 
 const STYLE = `
   @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&family=DM+Mono:wght@400&display=swap');
@@ -456,7 +457,7 @@ export default function HomeAIButton({ variant = 'light' }: HomeAIButtonProps) {
     const history = messages.map(m => ({ role: m.role, content: m.content }));
 
     try {
-      const resp = await fetch('http://127.0.0.1:8000/api/v1/ai/chat/public', {
+      const resp = await fetch(`${API_URL}/ai/chat/public`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: q, history }),

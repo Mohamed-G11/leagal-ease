@@ -13,6 +13,8 @@ env/
 .env
 .env.*
 !.env.example
+!.env.staging.example
+!.env.prod.example
 
 # --- Node / frontend ---
 node_modules/
@@ -44,3 +46,7 @@ secrets_check.txt
 qdrant_local/
 mlflow.db
 data/raw/
+
+# Deployment record and database backups (deploy/deploy.py)
+deploy/state/
+deploy/backups/

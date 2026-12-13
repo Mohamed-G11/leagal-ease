@@ -8,6 +8,8 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- Settings read at run time, so that one built image serves every environment. -->
+    <script src="/config.js" vite-ignore></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
