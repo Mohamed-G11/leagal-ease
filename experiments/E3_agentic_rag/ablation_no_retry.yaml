@@ -1,4 +1,4 @@
-# E3 — Agentic RAG (LangGraph) on top of E2 fast: routing, grading, retry, references, citation check
+# E3 — Agentic RAG (LangGraph) on top of E2 balanced: routing, grading, retry, references, citation check
 name: E3_ablation_no_retry
 
 embedding:
@@ -26,9 +26,9 @@ query_transform:
 reranker:
   enabled: true
   model: BAAI/bge-reranker-v2-m3
-  candidates_k: 10      # was 20
+  candidates_k: 20
   max_length: 512       # was 1024
-  query_mode: best      # rerank with the French rewrite only (1 pass instead of 3)
+  query_mode: all
 
 compression:
   enabled: true

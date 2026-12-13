@@ -121,10 +121,16 @@ def record_public_request(db: Session, question: str, lang: str, status: str, la
     )
 
 
+def _numbered_sources(answer: Answer) -> tuple:
+    """The chunks the generator numbered, in order. answer.context is exact for every pipeline
+    (E3: after grading and followed references); the recorded retrieval is the fallback."""
+    return tuple(answer.context) or retrieved_chunks.get()
+
+
 def numbered_citations(answer: Answer) -> list[dict]:
-    """Each citation with the [n] the answer text uses for it: its position among the retrieved chunks."""
+    """Each citation with the [n] the answer text uses for it: its position among the numbered sources."""
     numbers = {}
-    for number, scored in enumerate(retrieved_chunks.get(), 1):
+    for number, scored in enumerate(_numbered_sources(answer), 1):
         numbers.setdefault(scored.chunk.chunk_id, number)
     return [{**c.model_dump(), "number": numbers.get(c.chunk_id)} for c in answer.citations]
 
@@ -133,7 +139,7 @@ def verified_citations(answer: Answer) -> int | None:
     """How many quotes really appear in the chunk they cite. None when the chunks are not known."""
     if not answer.citations:
         return 0
-    texts = {scored.chunk.chunk_id: scored.chunk.text for scored in retrieved_chunks.get()}
+    texts = {scored.chunk.chunk_id: scored.chunk.text for scored in _numbered_sources(answer)}
     if not texts:
         return None
     return sum(quote_in_chunk(c.quote, texts.get(c.chunk_id, "")) for c in answer.citations)

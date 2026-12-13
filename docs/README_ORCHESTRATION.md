@@ -12,9 +12,10 @@ check-corpus ─► load-embedder ─► parse-<file> × N ─► index-chunks �
 
 | Mechanism | Where | Value |
 |---|---|---|
+| Fail fast | `preflight` (first task): config, PDF folder, dataset, GROQ_API_KEY, DagsHub credentials | fails in seconds with `ConfigError`, before minutes of indexing; never retried |
 | Retries with exponential backoff | `load-embedder` (download), `index-chunks`, `evaluate` (Groq), `register` / `promote` (DagsHub) | 2–3 retries, 10–30 s × 2ⁿ |
 | Retry only transient errors | `retry_condition_fn=retry_if_transient` → `steps.is_transient()` | network, timeouts, HTTP 408/429/5xx; never bad config, bad PDF, failed gate |
-| Timeouts | every task (`timeout_seconds`) | 60 s (gate) … 2 h (evaluation with generation) |
+| Timeouts | heavy tasks (`timeout_seconds`) | 60 s (gate) … 2 h (evaluation with generation). Not on `parse-document`: mapped tasks run in worker threads, which Prefect cannot interrupt |
 | Isolation of failures | one `parse-document` task per PDF | a broken file never stops the others |
 | Stop conditions | `steps.check_failure_ratio`, `steps.check_quality`, promotion rule | run Failed with an explicit exception |
 | Continuous training | `check-corpus` (content hash of the PDFs) + `serve` schedule (Mondays 03:00) | re-index + re-evaluate + register only when the corpus changed |
