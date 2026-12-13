@@ -13,8 +13,6 @@ env/
 .env
 .env.*
 !.env.example
-!.env.staging.example
-!.env.prod.example
 
 # --- Node / frontend ---
 node_modules/
@@ -47,6 +45,7 @@ qdrant_local/
 mlflow.db
 data/raw/
 
-# Deployment record and database backups (deploy/deploy.py)
-deploy/state/
-deploy/backups/
+# Prefect flow state and demo corpora
+data/.index_state*.json
+data/raw_demo_*/
+experiments/**/_demo_*.yaml

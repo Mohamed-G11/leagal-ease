@@ -80,11 +80,11 @@ class RagService:
 
     def _load_config(self) -> None:
         try:
+            from app.agents.graph import build_pipeline
             from app.core.experiment_config import load_config
-            from app.pipeline import RAGPipeline
 
             cfg = load_config(self.config_path)
-            self._serve(RAGPipeline(cfg), cfg, "config", None)
+            self._serve(build_pipeline(cfg), cfg, "config", None)
         except Exception:
             self.state = "failed"
             logger.exception("RAG pipeline failed to load from %s", self.config_path)
