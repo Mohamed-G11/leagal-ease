@@ -420,6 +420,46 @@ answer rate and unanswered questions. If PostgreSQL is off or not migrated (`ale
 work and the server log says so. With Langfuse keys, timings and token counts are traced, **never the text**, whatever
 `LANGFUSE_CAPTURE_TEXT` says. MCP calls are not in the Prometheus metrics.
 
+## Orchestration with Prefect
+
+The flow `legalease-rag-pipeline` parses the PDFs, indexes them, evaluates retrieval and registers the model
+([docs/README_ORCHESTRATION.md](docs/README_ORCHESTRATION.md)). The flows run on your machine; Docker runs the
+Prefect server that records and shows their runs. It is off by default: nothing else needs it.
+
+```powershell
+docker compose up -d prefect        # UI: http://localhost:4200 (no login, this machine only)
+```
+
+Runs are kept in the `prefect_data` volume. `docker compose stop prefect` stops the server.
+
+### Run the demo
+
+It produces four runs: two Completed (the nominal run, then one that skips broken PDFs) and two Failed on purpose
+(quality gate, then too many broken PDFs). From the repository root, with the virtual environment active:
+
+```powershell
+pip install -r requirements-mlops.txt
+New-Item -ItemType Directory -Force data/raw
+Copy-Item backend/app/rag/datasets/docs/*.pdf data/raw/       # the corpus of data/evaluation/seed.jsonl
+
+cd backend
+$env:PREFECT_API_URL = "http://localhost:4200/api"
+$env:PYTHONUTF8 = "1"
+python -m app.orchestration.demo --config ../experiments/E1_hybrid_rag/config.yaml
+```
+
+Then open <http://localhost:4200> → **Runs**. Without `PREFECT_API_URL`, Prefect uses a temporary server and nothing
+appears there.
+
+- With E1 no Groq key is needed. It needs about 3 GB of free memory (stop staging and prod if short) and took about
+  6 minutes on a CPU-only laptop, with the embedding model (about 2.3 GB) already downloaded.
+- `../experiments/E2_advanced_rag/fast.yaml` also works with the demo: set `$env:GROQ_API_KEY` first (query
+  rewriting). It adds the reranker model, so it needs more memory and time.
+- The demo indexes into the local folder `backend/qdrant_local`, not the Docker Qdrant.
+- The first run **registers and promotes a model**. With the variables above it goes to the local file
+  `backend/mlflow.db`. If the shell also has the `MLFLOW_TRACKING_*` variables, it goes to the team's DagsHub
+  registry: do that only on purpose.
+
 ## Monitoring and observability
 
 ### Prometheus and Grafana
@@ -628,7 +668,7 @@ pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126 --f
 | Hend | Data, DVC, RAGAS, Evidently |
 | Mohamed | Platform, CI/CD, monitoring |
 
-Not in the repository yet: the E3 agentic graph, Prefect flows, DVC data versioning, RAGAS evaluation and Evidently
+Not in the repository yet: the E3 agentic graph, DVC data versioning, RAGAS evaluation and Evidently
 reports (their packages are pinned).
 
 Component notes: [E0](docs/README_E0.md), [E1](docs/README_E1.md), [E2](docs/README_E2.md),
@@ -637,7 +677,7 @@ Component notes: [E0](docs/README_E0.md), [E1](docs/README_E1.md), [E2](docs/REA
 ## Links
 
 - DagsHub (experiments and model registry): _to be added_
-- Prefect: _to be added_
+- Prefect: local only, `http://localhost:4200` (see Orchestration with Prefect)
 - Grafana: _to be added_ (local: `http://localhost:3000`)
 
 ## Known limitations

@@ -60,6 +60,29 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  # Prefect server and UI for the orchestration flows (backend/app/orchestration). The flows run on the host.
+  # Off by default: docker compose up -d prefect
+  prefect:
+    profiles: [prefect]
+    image: prefecthq/prefect:3.9.5-python3.11 # same version as requirements-mlops.txt
+    container_name: legalease-prefect
+    command: prefect server start --host 0.0.0.0
+    environment:
+      # The address the browser uses: without it the UI would call http://0.0.0.0:4200.
+      PREFECT_UI_API_URL: http://localhost:4200/api
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:4200:4200" # local only: Prefect has no login
+    volumes:
+      - prefect_data:/root/.prefect # SQLite database: flow runs, logs, artifacts
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4200/api/health', timeout=5)" ]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
   # MCP tools over streamable HTTP. Off by default: docker compose --profile mcp up -d --build mcp
   # It loads its own copy of the embedding model, and has no login: keep it on 127.0.0.1.
   mcp:
@@ -158,3 +181,4 @@ volumes:
   prometheus_data:
   alertmanager_data:
   grafana_data:
+  prefect_data:
