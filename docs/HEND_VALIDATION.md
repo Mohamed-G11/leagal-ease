@@ -34,9 +34,15 @@ From the repository root, with the team environment installed:
 
 ```powershell
 cd backend
-python -m app.ingestion.temp_ingest --pdf-dir ../data/sprint4-official-laws --config ../experiments/E1_hybrid_rag/hend-evaluation.yaml
+python -m app.ingestion.temp_ingest --pdf-dir ../data/sprint4-official-laws --config ../experiments/E1_hybrid_rag/hend-evaluation.yaml --inventory ../data/sprint4-inventory.csv
 python -m app.evaluation.legal_mapping ../data/sprint4-evaluation/seed.jsonl ../data/sprint4-inventory.csv ../data/sprint4-processed/legal_chunks.jsonl ../data/mapping-candidates.jsonl --pdf-dir ../data/sprint4-official-laws
 ```
+
+The ingestion command uses the inventory to put
+the source URL and title into each chunk's metadata; all 62 PDFs have URLs in
+that inventory. The team's Prefect parser currently records the source filename
+and page, which can be looked up in the same inventory; it does not pass the
+optional inventory into per-document parsing.
 
 An offline parser-only pass with approximate word counts produced 2,902 chunks
 from 57 of 62 PDFs; it used neither BGE-M3 token counts nor Qdrant. Scanned or
