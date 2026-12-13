@@ -74,8 +74,8 @@ def run(cfg: ExperimentConfig, config_path: Path, dataset_path: Path, pdf_dir: P
         gen_rows = []
         if generation:
             if pipeline is None:
-                from app.pipeline import RAGPipeline
-                pipeline = RAGPipeline(cfg, retriever=retriever)
+                from app.agents.graph import build_pipeline
+                pipeline = build_pipeline(cfg, retriever=retriever)
             gen_metrics, gen_rows = evaluate_generation(pipeline, dataset)
             metrics.update(gen_metrics)
 

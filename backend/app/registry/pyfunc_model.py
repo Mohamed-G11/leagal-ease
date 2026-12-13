@@ -36,10 +36,10 @@ class LegalEaseRAGModel(mlflow.pyfunc.PythonModel):
     def load_context(self, context) -> None:
         if self.pipeline is not None:
             return
+        from app.agents.graph import build_pipeline
         from app.core.experiment_config import load_config
-        from app.pipeline import RAGPipeline
 
-        self.pipeline = RAGPipeline(load_config(context.artifacts["config"]))
+        self.pipeline = build_pipeline(load_config(context.artifacts["config"]))
 
     def predict(self, context, model_input, params=None) -> list[dict]:
         params = params or {}

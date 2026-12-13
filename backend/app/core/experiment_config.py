@@ -74,6 +74,18 @@ class CompressionConfig(BaseModel):
     keep_at_least: int = 1  # never send an empty context because of the threshold
 
 
+class AgentConfig(BaseModel):
+    """E3: LangGraph agent around the E2 retriever."""
+    enabled: bool = False
+    analyzer_model: str = "openai/gpt-oss-20b"  # language + intent + rewrites in one call
+    max_tokens: int = 1024
+    grade_threshold: float = 0.3  # reranker probability for a chunk to count as relevant
+    max_retries: int = 1  # new search with alternative queries when nothing relevant is found
+    follow_references: bool = True  # fetch articles cited inside retrieved chunks ("article 12")
+    max_references: int = 2
+    max_regenerations: int = 1  # regenerate once when no citation can be verified
+
+
 class ExperimentConfig(BaseModel):
     name: str = "E0_naive_rag"
     embedding: EmbeddingConfig = EmbeddingConfig()
@@ -83,6 +95,7 @@ class ExperimentConfig(BaseModel):
     query_transform: QueryTransformConfig = QueryTransformConfig()
     reranker: RerankerConfig = RerankerConfig()
     compression: CompressionConfig = CompressionConfig()
+    agent: AgentConfig = AgentConfig()
     llm: LLMConfig = LLMConfig()
 
 
