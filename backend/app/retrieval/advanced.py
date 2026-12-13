@@ -36,12 +36,18 @@ class AdvancedRetriever:
         return self.retrieve_with_meta(query, k=k, filters=filters).chunks
 
     def retrieve_with_meta(self, query: str, k: int | None = None, filters: dict | None = None,
-                           history: list[ChatTurn] | None = None) -> RetrievalResult:
-        """Chunks + detected language + queries used, all local to this call (thread-safe)."""
+                           history: list[ChatTurn] | None = None,
+                           queries: list[str] | None = None) -> RetrievalResult:
+        """Chunks + detected language + queries used, all local to this call (thread-safe).
+
+        queries: already rewritten variants (E3 agent); the query transformer is then skipped.
+        """
         # 1. Query transformation (the history turns a follow-up into a standalone question)
-        queries, lang = [query], None
-        if self.transformer is not None:
-            queries, lang = self.transformer.transform(query, history=history)
+        lang = None
+        if queries is None:
+            queries = [query]
+            if self.transformer is not None:
+                queries, lang = self.transformer.transform(query, history=history)
         chunks = self.retrieve_queries(queries, k=k, filters=filters)
         top = max((c.score for c in chunks), default=None) if self.reranker is not None else None
         return RetrievalResult(chunks=chunks, lang=lang, queries=queries, top_score=top)

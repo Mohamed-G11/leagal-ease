@@ -17,15 +17,22 @@ def _norm(text: str) -> str:
     return re.sub(r"\W+", " ", text).strip()
 
 
-def quote_in_chunk(quote: str, chunk_text: str, min_overlap: float = 0.6) -> bool:
-    """Exact (normalized) match, or enough of the quote's words present in the chunk."""
+def quote_in_chunk(quote: str, chunk_text: str, min_overlap: float = 0.8) -> bool:
+    """Exact (normalized) match, or most of the quote's words present in the chunk.
+
+    Every number of the quote must be in the chunk: in legal answers the differing word is often
+    the one that matters ("dix jours" vs "trente jours" share all other words).
+    """
     q, c = _norm(quote), _norm(chunk_text)
     if not q:
         return False
     if q in c:
         return True
+    chunk_words = set(c.split())
+    if any(w not in chunk_words for w in q.split() if w.isdigit()):
+        return False
     words = [w for w in q.split() if len(w) > 2]
-    return bool(words) and sum(w in c.split() for w in words) / len(words) >= min_overlap
+    return bool(words) and sum(w in chunk_words for w in words) / len(words) >= min_overlap
 
 
 def grounding_ratio(answer: Answer, chunks: list[ScoredChunk]) -> float:
