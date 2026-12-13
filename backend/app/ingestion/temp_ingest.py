@@ -22,6 +22,31 @@ from app.core.schemas import Chunk
 ARABIC = re.compile(r"[؀-ۿ]")
 FRENCH_HINTS = {" le ", " la ", " les ", " des ", " du ", " et ", " article ", " pour ", " dans "}
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?؟;:])\s+|\n{2,}")
+ARTICLE_HEADING = re.compile(
+    r"^[ \t]*("
+    r"(?:Article|Art\.)[ \t\r\n]+"
+    r"(?:premier|\d+(?:er)?)"
+    r"(?:[ \t]*-[ \t]*\d+)?"
+    r"(?:[ \t]+(?:bis|ter|quater|quinquies|sexies|septies))?"
+    r"|الفصل[ \t\r\n]*(?:الأول|[0-9٠-٩]+(?:[ \t\r\n]*-[ \t\r\n]*[0-9٠-٩]+)?)"
+    r"(?:[ \t\r\n]+(?:مكرر|ثالثا|رابعا|خامسا|سادسا))?"
+    r")(?=[ \t]*(?:[-–.—:ـ]|\(|\n|$|premier\s+alinéa)|[ \t\r\n]*\)[ \t\r\n]*جديد)",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def section_parts(text: str):
+    """Split a page on legal article headings, retaining unheaded material."""
+    text = unicodedata.normalize("NFKC", text)
+    matches = list(ARTICLE_HEADING.finditer(text))
+    if not matches:
+        return [(None, text)]
+    parts = [(None, text[:matches[0].start()])]
+    for i, match in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        parts.append((" ".join(match.group(1).split()), text[match.start():end]))
+    return parts
+
 
 
 def slugify(name: str) -> str:
@@ -80,20 +105,22 @@ def pdf_to_chunks(pdf_path: Path, cfg: ExperimentConfig, count: Callable[[str], 
             if len(text) < 50:
                 continue  # empty or scanned page (OCR comes later)
             lang = detect_lang(text)
-            for i, piece in enumerate(
-                chunk_text(text, cfg.chunking.max_tokens, cfg.chunking.overlap_tokens, count)
-            ):
-                chunks.append(
-                    Chunk(
-                        chunk_id=f"{doc_id}_p{page_index + 1}_{i}",
-                        doc_id=doc_id,
-                        doc_title=pdf_path.stem,
-                        page=page_index + 1,
-                        lang=lang,
-                        text=piece,
-                        metadata={"source_file": pdf_path.name},
+            i = 0
+            for section, body in section_parts(text):
+                for piece in chunk_text(body, cfg.chunking.max_tokens, cfg.chunking.overlap_tokens, count):
+                    chunks.append(
+                        Chunk(
+                            chunk_id=f"{doc_id}_p{page_index + 1}_{i}",
+                            doc_id=doc_id,
+                            doc_title=pdf_path.stem,
+                            page=page_index + 1,
+                            section=section,
+                            lang=lang,
+                            text=piece,
+                            metadata={"source_file": pdf_path.name},
+                        )
                     )
-                )
+                    i += 1
     return chunks
 
 
