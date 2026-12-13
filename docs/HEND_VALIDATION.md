@@ -1,0 +1,99 @@
+# Hend integration validation
+
+The integration is based on `main` at `c5dbd34`. The three draft PRs are stacked:
+data, ingestion, then mapping. The original Sprint 4 branch, local commits and
+checkpoints are preserved. The team pipeline is unchanged.
+
+## Data
+
+The DVC targets contain 62 PDFs, the original 100-question JSONL, and the
+previous 2,736-chunk snapshot. On Windows, if DVC cannot write its machine-wide
+cache, set `$env:DVC_SITE_CACHE_DIR = "$PWD/.dvc/tmp/site-cache"`. A fresh local
+clone restored all three targets from a local rehearsal remote and `dvc status`
+reported them up to date. This does not verify DagsHub.
+
+DagsHub requires the repository owner to provide or confirm the exact commands
+under **Remote > Data > DVC** and write access. Set authentication with the
+`--local` commands shown there; never commit `.dvc/config.local`. After the
+remote is configured, run `dvc push`, then in a fresh checkout `dvc pull` and
+`dvc status`. Neither remote push nor pull has yet been verified.
+
+## Corpus and mapping
+
+The existing ingestion path recognizes French and Arabic article headings and
+keeps `doc_id`, title, page, section, language and source filename. E1/E2 demo
+configs use `legalease_hend_eval`, isolated from team collections. Set
+`QDRANT_URL` to the Docker server before running. An existing collection is
+upserted; removed or re-chunked documents can leave stale points. Use a new
+isolated collection for a new corpus version and do not use `--recreate` on a
+team collection.
+
+From the repository root, with the team environment installed:
+
+```powershell
+cd backend
+python -m app.ingestion.temp_ingest --pdf-dir ../data/sprint4-official-laws --config ../experiments/E1_hybrid_rag/hend-evaluation.yaml
+python -m app.evaluation.legal_mapping ../data/sprint4-evaluation/seed.jsonl ../data/sprint4-inventory.csv ../data/sprint4-processed/legal_chunks.jsonl ../data/mapping-candidates.jsonl
+```
+
+An offline parser-only pass with approximate word counts produced 2,902 chunks
+from 57 of 62 PDFs; it used neither BGE-M3 token counts nor Qdrant. Scanned or
+poorly extracted pages require review. The old 2,736-chunk snapshot is a
+different parser output and is not evidence of a current index.
+
+The mapping pass produced 28 single candidates, 24 ambiguous, 28 unresolved and
+20 unanswerable rows. Candidate pages come from the older extraction snapshot,
+and source/section matches do not prove legal correctness. No row has been
+human-verified. After reviewing candidates, a reviewer can create a JSON
+object mapping IDs to `{"doc_id": "...", "page": 1}` selections and pass
+`--reviews <file> --retrieval-output <file>` to the mapping command. Only
+selected candidates are exported in the team's evaluator format. Check that
+document identifiers and pages correspond to the actual newly indexed corpus.
+
+## RAGAS and MLflow
+
+Install the existing `requirements-mlops.txt` when sufficient disk is available.
+Rotate the exposed Groq key first. The runner uses RAGAS 0.4.4's modern metric
+API and the team pipeline. It checkpoints each response, contexts and metric;
+it stops on quota/errors and resumes with the same manifest. The supplied corpus
+fingerprint must identify the actual Qdrant index, not just the source PDFs.
+Use different output directories but the same judge and subset for E1 and E2.
+
+```powershell
+cd backend
+python -m app.evaluation.ragas_live --config ../experiments/E1_hybrid_rag/hend-evaluation.yaml --dataset ../data/sprint4-evaluation/seed.jsonl --ids ../experiments/E1_hybrid_rag/dev_ids.json --output ../eval_output_2/e1-ragas --corpus-fingerprint $env:LEGALEASE_INDEX_FINGERPRINT
+python -m app.evaluation.ragas_report ../eval_output_2/e1-ragas
+```
+
+Repeat with the E2 demo config and a separate output directory. Supply the
+rotated `GROQ_API_KEY` and the actual `LEGALEASE_INDEX_FINGERPRINT` in the
+process environment. To log aggregate
+results, set `MLFLOW_TRACKING_URI` to the DagsHub MLflow URI and provide
+`MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` securely, then add
+`--log-mlflow` to the report command. Do not publish checkpoint files containing
+questions, answers and contexts without reviewing them. No E1/E2 live RAGAS
+scores or DagsHub MLflow runs have been verified yet. Answer relevancy and
+retrieval metrics are not reported by this runner; retrieval needs reviewed
+document/page labels.
+
+## Orchestration
+
+The drift command compares non-content features (language, text and word counts,
+and whether a section is present) using Evidently 0.7.23. It does not assess
+the legal accuracy of the text and is not by itself a retraining decision:
+
+```powershell
+cd backend
+python -m app.evaluation.corpus_drift --reference ../data/sprint4-processed/legal_chunks.jsonl --current $env:LEGALEASE_CURRENT_CHUNKS --output ../eval_output_2/corpus-drift
+```
+
+Set `LEGALEASE_CURRENT_CHUNKS` to the current snapshot path. The command's feature
+extraction has a unit test; a complete Evidently report remains unverified until
+the MLOps dependencies are installed. Its `run` function can be called from a
+Prefect task without changing the existing flow's gates.
+
+The team's Prefect implementation is in open PR #20 / branch
+`feat/e3-prefect`, not yet in `main`. Its existing flow uses corpus fingerprints,
+evaluation quality gates and registry promotion. Coordinate integration against
+that branch after it lands; do not create a second scheduler or auto-promote on
+an unreviewed drift result.
