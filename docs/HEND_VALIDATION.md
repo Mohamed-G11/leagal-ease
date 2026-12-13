@@ -1,5 +1,39 @@
 # Hend integration validation
 
+## Docker validation on 2026-12-13
+
+Docker Engine 29.2.1 was reachable. An isolated Qdrant v1.20.0 container
+`legalease-hend-qdrant` was started with its own named volume
+`legalease_hend_qdrant_data` and host port 16333. `GET /healthz` returned
+`healthz check passed`; `GET /collections` returned an empty list. No corpus
+was indexed in this run: document, chunk and vector counts in this instance
+are all zero. This does not supersede the historical parser-only counts below.
+
+```powershell
+docker run -d --name legalease-hend-qdrant -p 127.0.0.1:16333:6333 -v legalease_hend_qdrant_data:/qdrant/storage qdrant/qdrant:v1.20.0
+Invoke-RestMethod http://127.0.0.1:16333/healthz
+Invoke-RestMethod http://127.0.0.1:16333/collections
+$env:QDRANT_URL = 'http://127.0.0.1:16333'
+```
+
+The `docker run` command is for first creation; use `docker start
+legalease-hend-qdrant` if the container already exists. The host reported
+8 logical processors, 8,218,300 KiB total and 972,268 KiB free physical
+memory, and approximately 16.5 GB free disk before the image pull. Docker
+reported 4,019,879,936 bytes of memory. With less than 1 GiB free host RAM,
+BGE-M3 was not loaded and neither real ingestion nor E1/E2 was attempted.
+Free memory and run the workloads sequentially before resuming; E2 additionally
+needs its reranker. The existing fixed 16-question subset is diagnostic, not a
+representative or blinded evaluation. No RAGAS scores, retrieval quality or
+latency were measured in this run.
+
+The local Ruff check passed. A full local pytest run was interrupted after it
+stalled during startup under memory pressure; it is not a passing test result.
+At the time of inspection, both CI jobs on PRs #21 and #25 had passed. PR #21
+was reported mergeable but behind its base; its branch is not an ancestor of
+the combined branch, so its integration needs review rather than an assumption
+that merging both PRs is conflict-free.
+
 The combined integration includes `main` through `8094d6e`. The three draft PRs are stacked:
 data, ingestion, then mapping. The original Sprint 4 branch, local commits and
 checkpoints are preserved. The team pipeline is unchanged.
