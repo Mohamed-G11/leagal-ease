@@ -102,6 +102,19 @@ changing the existing flow's gates.
 
 The team's Prefect implementation is in open PR #20 / branch
 `feat/e3-prefect`, not yet in `main`. Its existing flow uses corpus fingerprints,
-evaluation quality gates and registry promotion. Coordinate integration against
-that branch after it lands; do not create a second scheduler or auto-promote on
-an unreviewed drift result.
+evaluation quality gates and registry promotion. Once that PR and these changes
+are integrated, the optional adapter invokes that flow only when the drift share
+meets the threshold. It requires a nonempty human-reviewed retrieval dataset,
+`QDRANT_URL` and an isolated collection named `legalease_hend_*`; it disables
+collection recreation, registration and promotion. Use a new isolated
+collection for each changed corpus to avoid stale upserted chunks. It does not
+create a scheduler; the team's existing Prefect flow owns orchestration.
+
+```powershell
+python -m app.evaluation.improvement --report ../eval_output_2/corpus-drift/corpus-drift.json --config ../experiments/E1_hybrid_rag/hend-evaluation.yaml --pdf-dir ../data/sprint4-official-laws --dataset $env:LEGALEASE_REVIEWED_DATASET --min-share 0.5
+```
+
+Set `LEGALEASE_REVIEWED_DATASET` to the reviewed retrieval JSONL. The adapter's
+gate is unit-tested with a fake flow; it has not been run with Prefect, Qdrant,
+or a reviewed dataset. A drift alert is a prompt for review, not proof that
+reindexing will improve retrieval quality.
