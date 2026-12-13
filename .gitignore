@@ -50,3 +50,7 @@ data/raw/
 # Deployment record and database backups (deploy/deploy.py)
 deploy/state/
 deploy/backups/
+
+# Local evaluation checkpoints and optional MLOps environment
+/eval_output_2/
+/.venv-mlops/
