@@ -8,6 +8,7 @@ Run:
         --config ../experiments/E0_naive_rag/config.yaml
 """
 import argparse
+import csv
 import re
 import unicodedata
 from collections.abc import Callable
@@ -97,7 +98,24 @@ def chunk_text(text: str, max_tokens: int, overlap: int, count: Callable[[str], 
     return [c for c in chunks if len(c) > min_length]
 
 
-def pdf_to_chunks(pdf_path: Path, cfg: ExperimentConfig, count: Callable[[str], int]) -> list[Chunk]:
+def load_provenance(path: Path) -> dict[str, dict]:
+    """Read the source inventory without guessing provenance for missing files."""
+    result = {}
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        for row in csv.DictReader(stream):
+            name = row.get("file_name")
+            if not name:
+                continue
+            metadata = {key: row[value] for key, value in
+                        (("source_url", "source"), ("source_title", "title")) if row.get(value)}
+            if name in result and result[name] != metadata:
+                raise ValueError(f"Conflicting provenance for {name}")
+            result[name] = metadata
+    return result
+
+
+def pdf_to_chunks(pdf_path: Path, cfg: ExperimentConfig, count: Callable[[str], int],
+                  provenance: dict | None = None) -> list[Chunk]:
     doc_id = slugify(pdf_path.name)
     chunks: list[Chunk] = []
     with pymupdf.open(pdf_path) as doc:
@@ -119,14 +137,15 @@ def pdf_to_chunks(pdf_path: Path, cfg: ExperimentConfig, count: Callable[[str], 
                             section=section,
                             lang=lang,
                             text=piece,
-                            metadata={"source_file": pdf_path.name},
+                            metadata={"source_file": pdf_path.name, **(provenance or {})},
                         )
                     )
                     i += 1
     return chunks
 
 
-def ingest(pdf_dir: Path, cfg: ExperimentConfig, embedder=None, recreate: bool = False) -> int:
+def ingest(pdf_dir: Path, cfg: ExperimentConfig, embedder=None, recreate: bool = False,
+           inventory: Path | None = None) -> int:
     """Index the PDFs of pdf_dir.
 
     recreate=False (default): create the collection if missing, otherwise upsert into it. Point ids
@@ -140,9 +159,11 @@ def ingest(pdf_dir: Path, cfg: ExperimentConfig, embedder=None, recreate: bool =
     if not pdfs:
         raise FileNotFoundError(f"No PDF found in {pdf_dir}")
 
+    provenance = load_provenance(inventory) if inventory else {}
     all_chunks: list[Chunk] = []
     for pdf in pdfs:
-        chunks = pdf_to_chunks(pdf, cfg, embedder.count_tokens)
+        chunks = (pdf_to_chunks(pdf, cfg, embedder.count_tokens, provenance.get(pdf.name))
+                  if inventory else pdf_to_chunks(pdf, cfg, embedder.count_tokens))
         print(f"  {pdf.name}: {len(chunks)} chunks")
         all_chunks.extend(chunks)
     n, status = index_chunks(all_chunks, cfg, embedder, recreate=recreate)
@@ -185,7 +206,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--pdf-dir", type=Path, required=True)
     parser.add_argument("--config", type=Path, default=Path("../experiments/E0_naive_rag/config.yaml"))
+    parser.add_argument("--inventory", type=Path, help="CSV of PDF filenames, source URLs and titles")
     parser.add_argument("--recreate", action="store_true",
                         help="drop the collection first (needed after changing the embedding model or chunking)")
     args = parser.parse_args()
-    ingest(args.pdf_dir, load_config(args.config), recreate=args.recreate)
+    ingest(args.pdf_dir, load_config(args.config), recreate=args.recreate, inventory=args.inventory)
