@@ -72,7 +72,8 @@ def clean(text: str) -> str:
     return text.strip()
 
 
-def chunk_text(text: str, max_tokens: int, overlap: int, count: Callable[[str], int]) -> list[str]:
+def chunk_text(text: str, max_tokens: int, overlap: int, count: Callable[[str], int],
+               min_length: int = 50) -> list[str]:
     """Greedy sentence packing; overlap = trailing sentences carried to the next chunk."""
     sentences = [s.strip() for s in SENTENCE_SPLIT.split(text) if s and s.strip()]
     chunks, current, current_tokens = [], [], 0
@@ -93,7 +94,7 @@ def chunk_text(text: str, max_tokens: int, overlap: int, count: Callable[[str], 
         current_tokens += n
     if current:
         chunks.append(" ".join(current))
-    return [c for c in chunks if len(c) > 50]
+    return [c for c in chunks if len(c) > min_length]
 
 
 def pdf_to_chunks(pdf_path: Path, cfg: ExperimentConfig, count: Callable[[str], int]) -> list[Chunk]:
@@ -107,7 +108,8 @@ def pdf_to_chunks(pdf_path: Path, cfg: ExperimentConfig, count: Callable[[str], 
             lang = detect_lang(text)
             i = 0
             for section, body in section_parts(text):
-                for piece in chunk_text(body, cfg.chunking.max_tokens, cfg.chunking.overlap_tokens, count):
+                for piece in chunk_text(body, cfg.chunking.max_tokens, cfg.chunking.overlap_tokens,
+                                        count, min_length=0):
                     chunks.append(
                         Chunk(
                             chunk_id=f"{doc_id}_p{page_index + 1}_{i}",
