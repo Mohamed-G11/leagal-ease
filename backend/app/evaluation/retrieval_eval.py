@@ -86,7 +86,11 @@ def evaluate_generation(pipeline, dataset: list[dict]) -> tuple[dict, list[dict]
     rows, latencies = [], []
     for item in dataset:
         t0 = time.perf_counter()
-        ans = pipeline.answer(item["question"])
+        trace = []
+        if hasattr(pipeline, "answer_with_trace"):  # E3: keep the path through the graph
+            ans, trace = pipeline.answer_with_trace(item["question"])
+        else:
+            ans = pipeline.answer(item["question"])
         latencies.append((time.perf_counter() - t0) * 1000)
         gold_pages = set(item.get("pages") or [])
         cited_gold = any(c.page in gold_pages and c.chunk_id.startswith(f"{item.get('doc_id')}_p")
@@ -94,15 +98,24 @@ def evaluate_generation(pipeline, dataset: list[dict]) -> tuple[dict, list[dict]
         rows.append({
             "id": item["id"], "lang": item.get("lang"), "category": item.get("category"),
             "status": ans.status, "n_citations": len(ans.citations), "cited_gold": cited_gold,
-            "answer": ans.answer,
+            "answer": ans.answer, "confidence": ans.confidence, "trace": trace,
         })
 
     unans = [r for r in rows if r["category"] == UNANSWERABLE]
     ans_rows = [r for r in rows if r["category"] != UNANSWERABLE]
+    traced = [r["trace"] for r in rows if r["trace"]]
     metrics = {
         "gen_latency_p50_ms": percentile(latencies, 0.5),
         "gen_latency_p95_ms": percentile(latencies, 0.95),
     }
+    if traced:  # E3 agent behaviour
+        metrics["agent_retry_rate"] = sum("rewrite" in t for t in traced) / len(traced)
+        metrics["agent_regeneration_rate"] = sum(t.count("generate") > 1 for t in traced) / len(traced)
+        metrics["agent_refs_followed_rate"] = sum(
+            any(s.startswith("follow_refs:") and s != "follow_refs:0" for s in t) for t in traced) / len(traced)
+    confs = [r["confidence"] for r in rows if r["confidence"] is not None]
+    if confs:
+        metrics["mean_confidence"] = sum(confs) / len(confs)
     if unans:  # should abstain
         metrics["abstention_correct_rate"] = sum(r["status"] == "abstained" for r in unans) / len(unans)
     if ans_rows:  # should answer, and cite the right page

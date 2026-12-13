@@ -134,8 +134,6 @@ def ingest(pdf_dir: Path, cfg: ExperimentConfig, embedder=None, recreate: bool =
     recreate=True: drop the collection first (needed when the embedding model or chunking changes).
     """
     from app.retrieval.embedder import get_embedder
-    from app.retrieval.sparse import BM25Encoder
-    from app.retrieval.store import DENSE, SPARSE, ensure_collection, get_client, point_id
 
     embedder = embedder or get_embedder(cfg.embedding)
     pdfs = sorted(pdf_dir.glob("*.pdf"))
@@ -147,16 +145,27 @@ def ingest(pdf_dir: Path, cfg: ExperimentConfig, embedder=None, recreate: bool =
         chunks = pdf_to_chunks(pdf, cfg, embedder.count_tokens)
         print(f"  {pdf.name}: {len(chunks)} chunks")
         all_chunks.extend(chunks)
+    n, status = index_chunks(all_chunks, cfg, embedder, recreate=recreate)
+    print(f"Indexed {n} chunks from {len(pdfs)} PDFs into '{cfg.qdrant.collection}' ({status})")
+    return n
+
+
+def index_chunks(chunks: list[Chunk], cfg: ExperimentConfig, embedder, recreate: bool = False,
+                 client=None) -> tuple[int, str]:
+    """Embed (dense + BM25) and upsert chunks. Returns (n_chunks, collection status).
+    Separate from ingest() so the Prefect flow can parse each PDF in its own task."""
+    from app.retrieval.sparse import BM25Encoder
+    from app.retrieval.store import DENSE, SPARSE, ensure_collection, get_client, point_id
 
     bm25 = BM25Encoder(**cfg.retrieval.bm25.model_dump())
-    client = get_client(cfg.qdrant)
+    client = client or get_client(cfg.qdrant)
     status = ensure_collection(client, cfg.qdrant.collection, embedder.dim, recreate=recreate)
     if status == "kept":
         print(f"Collection '{cfg.qdrant.collection}' exists: upserting (use --recreate to rebuild it)")
 
     batch = 64
-    for start in range(0, len(all_chunks), batch):
-        part = all_chunks[start : start + batch]
+    for start in range(0, len(chunks), batch):
+        part = chunks[start : start + batch]
         vectors = embedder.embed([c.text for c in part])
         client.upsert(
             collection_name=cfg.qdrant.collection,
@@ -169,8 +178,7 @@ def ingest(pdf_dir: Path, cfg: ExperimentConfig, embedder=None, recreate: bool =
                 for c, v in zip(part, vectors, strict=False)
             ],
         )
-    print(f"Indexed {len(all_chunks)} chunks from {len(pdfs)} PDFs into '{cfg.qdrant.collection}' ({status})")
-    return len(all_chunks)
+    return len(chunks), status
 
 
 if __name__ == "__main__":

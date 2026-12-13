@@ -13,8 +13,6 @@ env/
 .env
 .env.*
 !.env.example
-!.env.staging.example
-!.env.prod.example
 
 # --- Node / frontend ---
 node_modules/
@@ -54,3 +52,8 @@ deploy/backups/
 # Local evaluation checkpoints and optional MLOps environment
 /eval_output_2/
 /.venv-mlops/
+
+# Prefect flow state and demo corpora
+data/.index_state*.json
+data/raw_demo_*/
+experiments/**/_demo_*.yaml
