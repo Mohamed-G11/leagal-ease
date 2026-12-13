@@ -127,6 +127,7 @@ def instrument(pipeline) -> None:
     _trace_chunks(getattr(retriever, "reranker", None), "rerank", "reranking", "span")
     _trace_llm(getattr(retriever, "transformer", None), "query_rewrite")
     _trace_llm(getattr(pipeline, "generator", None), "generation")
+    _trace_llm(getattr(pipeline, "llm", None), "agent_analyze_rewrite")  # E3 agent (analysis, alternative queries)
 
 
 def _trace_chunks(owner, method: str, name: str, as_type: str) -> None:
