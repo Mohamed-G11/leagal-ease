@@ -3,6 +3,7 @@ import argparse
 import csv
 import json
 import re
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
@@ -10,6 +11,29 @@ from pathlib import Path
 def norm(value):
     value = re.sub(r"\s+", " ", (value or "").strip().casefold())
     return re.sub(r"^art\.\s*", "article ", value)
+
+
+def valid_documents(inventory, pdf_dir):
+    """Match inventory IDs to filenames using the ingestion path's slug convention."""
+    filenames = {p.name for p in pdf_dir.glob("*.pdf")}
+    if not filenames:
+        raise ValueError(f"No PDFs found in {pdf_dir}")
+    result = defaultdict(set)
+    seen = set()
+    for row in inventory:
+        name = row.get("file_name") or ""
+        if name not in filenames:
+            continue
+        stem = unicodedata.normalize("NFKD", Path(name).stem).encode("ascii", "ignore").decode()
+        doc_id = re.sub(r"[^a-zA-Z0-9]+", "_", stem).strip("_").lower() or "doc"
+        if doc_id != row.get("doc_id"):
+            continue
+        if doc_id in seen:
+            raise ValueError(f"Duplicate inventory document ID: {doc_id}")
+        seen.add(doc_id)
+        if row.get("source"):
+            result[row["source"]].add(doc_id)
+    return result
 
 
 def map_item(item, sources, sections):
@@ -57,14 +81,14 @@ def main():
     parser.add_argument("inventory", type=Path)
     parser.add_argument("chunks", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--pdf-dir", required=True, type=Path,
+                        help="Actual corpus used by the ingestion command")
     parser.add_argument("--reviews", type=Path, help="JSON object of reviewed id to candidate")
     parser.add_argument("--retrieval-output", type=Path)
     args = parser.parse_args()
-    sources, sections = defaultdict(set), defaultdict(set)
+    sections = defaultdict(set)
     with args.inventory.open(encoding="utf-8-sig", newline="") as f:
-        for row in csv.DictReader(f):
-            if row.get("source") and row.get("doc_id"):
-                sources[row["source"]].add(row["doc_id"])
+        sources = valid_documents(csv.DictReader(f), args.pdf_dir)
     with args.chunks.open(encoding="utf-8") as f:
         for line in f:
             chunk = json.loads(line)
