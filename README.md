@@ -12,7 +12,8 @@ University capstone project, AI Engineering course.
 
 - **Cited answers.** Each answer lists its sources (document, page, quoted passage), and abstains rather than guess.
 - **Retrieval experiments** selected by config: E0 dense, E1 hybrid (dense + BM25, the default), E2 advanced
-  (query rewriting, reranking, compression). E3 (agentic graph) is planned.
+  (query rewriting, reranking, compression), [E3](docs/README_E3.md) agentic graph in LangGraph on top of E2 (routing,
+  grading, one new search if nothing is relevant, citation check).
 - **Chat page** (`/chat`) with conversation history (search, rename, delete), citations, a confidence line, thumbs
   up/down, and right-to-left Arabic. A floating widget on other pages shares the conversations, and a separate
   welcome bot answers visitors who have no account.
@@ -35,16 +36,14 @@ flowchart LR
         E0[E0 dense]
         E1["E1 hybrid<br/>(default)"]
         E2["E2 rewrite, rerank,<br/>compression"]
-        E3["E3 agentic graph<br/>(planned)"]
+        E3["E3 agentic graph<br/>(LangGraph)"]
     end
-    QD --> E0 & E1 & E2
-    QD -.-> E3
+    QD --> E0 & E1 & E2 & E3
 
     subgraph api[FastAPI]
-        PIPE[RAG pipeline] --> GEN[Generator]
+        PIPE["RAG pipeline<br/>or E3 agent"] --> GEN[Generator]
     end
-    E0 & E1 & E2 --> PIPE
-    E3 -.-> PIPE
+    E0 & E1 & E2 & E3 --> PIPE
     GEN <--> GROQ[["Groq LLM"]]
 
     FE["React frontend"] <--> api
@@ -60,7 +59,7 @@ flowchart LR
     GHCR -- "deploy script" --> ENV["staging, then prod"]
 ```
 
-Dashed lines are planned (E3). Deployment is described in [Deployment](#deployment).
+Deployment is described in [Deployment](#deployment).
 
 ## Quick start
 
@@ -378,7 +377,7 @@ The tools load with [`langchain-mcp-adapters`](https://github.com/langchain-ai/l
 a dependency of this project. Its 0.3.2 release needs `mcp<2` while the server uses `mcp` 2.x, so the client must have
 **its own virtual environment** (checked with 0.3.2, `mcp` 1.30.0, `langchain-core` 1.8.5):
 
-Until the team decides how E3 uses these tools: `langchain-mcp-adapters` 0.3.x requires `mcp<2`, so use a separate
+E3 does not use these tools. `langchain-mcp-adapters` 0.3.x requires `mcp<2`, so use a separate
 environment and connect over HTTP.
 
 ```python
@@ -419,6 +418,46 @@ with the question, language, status and latency, and nothing about who asked. Th
 answer rate and unanswered questions. If PostgreSQL is off or not migrated (`alembic upgrade head`), the tools still
 work and the server log says so. With Langfuse keys, timings and token counts are traced, **never the text**, whatever
 `LANGFUSE_CAPTURE_TEXT` says. MCP calls are not in the Prometheus metrics.
+
+## Orchestration with Prefect
+
+The flow `legalease-rag-pipeline` parses the PDFs, indexes them, evaluates retrieval and registers the model
+([docs/README_ORCHESTRATION.md](docs/README_ORCHESTRATION.md)). The flows run on your machine; Docker runs the
+Prefect server that records and shows their runs. It is off by default: nothing else needs it.
+
+```powershell
+docker compose up -d prefect        # UI: http://localhost:4200 (no login, this machine only)
+```
+
+Runs are kept in the `prefect_data` volume. `docker compose stop prefect` stops the server.
+
+### Run the demo
+
+It produces four runs: two Completed (the nominal run, then one that skips broken PDFs) and two Failed on purpose
+(quality gate, then too many broken PDFs). From the repository root, with the virtual environment active:
+
+```powershell
+pip install -r requirements-mlops.txt
+New-Item -ItemType Directory -Force data/raw
+Copy-Item backend/app/rag/datasets/docs/*.pdf data/raw/       # the corpus of data/evaluation/seed.jsonl
+
+cd backend
+$env:PREFECT_API_URL = "http://localhost:4200/api"
+$env:PYTHONUTF8 = "1"
+python -m app.orchestration.demo --config ../experiments/E1_hybrid_rag/config.yaml
+```
+
+Then open <http://localhost:4200> → **Runs**. Without `PREFECT_API_URL`, Prefect uses a temporary server and nothing
+appears there.
+
+- With E1 no Groq key is needed. It needs about 3 GB of free memory (stop staging and prod if short) and took about
+  6 minutes on a CPU-only laptop, with the embedding model (about 2.3 GB) already downloaded.
+- `../experiments/E2_advanced_rag/fast.yaml` also works with the demo: set `$env:GROQ_API_KEY` first (query
+  rewriting). It adds the reranker model, so it needs more memory and time.
+- The demo indexes into the local folder `backend/qdrant_local`, not the Docker Qdrant.
+- The first run **registers and promotes a model**. With the variables above it goes to the local file
+  `backend/mlflow.db`. If the shell also has the `MLFLOW_TRACKING_*` variables, it goes to the team's DagsHub
+  registry: do that only on purpose.
 
 ## Monitoring and observability
 
@@ -628,24 +667,26 @@ pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126 --f
 | Hend | Data, DVC, RAGAS, Evidently |
 | Mohamed | Platform, CI/CD, monitoring |
 
-Not in the repository yet: the E3 agentic graph, Prefect flows, DVC data versioning, RAGAS evaluation and Evidently
+Not in the repository yet: DVC data versioning, RAGAS evaluation and Evidently
 reports (their packages are pinned).
 
 Component notes: [E0](docs/README_E0.md), [E1](docs/README_E1.md), [E2](docs/README_E2.md),
+[E3](docs/README_E3.md),
 [model registry](docs/README_REGISTRY.md).
 
 ## Links
 
 - DagsHub (experiments and model registry): _to be added_
-- Prefect: _to be added_
+- Prefect: local only, `http://localhost:4200` (see Orchestration with Prefect)
 - Grafana: _to be added_ (local: `http://localhost:3000`)
 
 ## Known limitations
 
 **Answers**
 - The answer's `[n]` markers are not part of the shared `Citation` schema. The API derives each citation's number from
-  the order of the retrieved chunks, which holds for the current pipeline; a pipeline that retrieves differently
-  (such as a future E3) would give citations without a number, and the widget then removes the markers.
+  the order of the retrieved chunks. With E3, an article fetched because another passage refers to it is not in that
+  list: its citation gets no number (the widget then removes the markers) and counts as unverified, which lowers
+  `verified_citations_count` and the verified-citation metric.
 - The confidence shown measures whether the quotes are found in the cited passages, not whether those passages
   answer the question: a wrong answer can show 100%. It is an indicator, not a probability.
 - `verified_citations_count` and the confidence can overstate: when the model gives no quote, `parse_answer` uses the

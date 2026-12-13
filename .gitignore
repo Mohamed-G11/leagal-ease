@@ -13,12 +13,9 @@ env/
 .env
 .env.*
 !.env.example
- feat/alerts-quality
 !.env.staging.example
 !.env.prod.example
 monitoring/alertmanager/smtp.env
-
- main
 
 # --- Node / frontend ---
 node_modules/
@@ -55,3 +52,7 @@ data/raw/
 data/.index_state*.json
 data/raw_demo_*/
 experiments/**/_demo_*.yaml
+
+# Deployment record and database backups (deploy/deploy.py)
+deploy/state/
+deploy/backups/
