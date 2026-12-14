@@ -459,6 +459,81 @@ appears there.
   `backend/mlflow.db`. If the shell also has the `MLFLOW_TRACKING_*` variables, it goes to the team's DagsHub
   registry: do that only on purpose.
 
+## Docker images
+
+| Image | Built from | Contains | A new version differs by |
+|---|---|---|---|
+| `leagal-ease-api` | [backend/Dockerfile](backend/Dockerfile) | Python 3.11, runtime packages with CPU torch, `experiments/`, migrations, the API code | code, experiment configs, migrations, `requirements.lock` |
+| `leagal-ease-frontend` | [frontend/Dockerfile](frontend/Dockerfile) | nginx and the built React app | frontend code and npm packages |
+| `leagal-ease-mlops` | [backend/Dockerfile.mlops](backend/Dockerfile.mlops) | Everything the MLOps jobs need: the runtime packages plus Prefect, RAGAS and Evidently, `experiments/`, the code and scripts | code, experiment configs, `requirements-mlops.lock` |
+
+No image contains models, data or secrets. Models are downloaded at run time into the `hf_cache` volume, data is
+mounted, and keys are environment variables. CD publishes the three images to GHCR, tagged with the commit SHA.
+
+### The MLOps image, layer by layer
+
+It is the "training environment" of the project. Nothing fine-tunes model weights: training here means parsing,
+indexing, evaluating and registering the pipeline.
+
+| Layer | Contents | Size | Rebuilt when |
+|---|---|---|---|
+| 1. Base | `python:3.11-slim`, environment variables, user `app` (not root) | 0.13 GB | the base image is updated |
+| 2. Dependencies | `pip install` of `requirements-mlops.txt`, every version fixed by `requirements-mlops.lock` | 2.74 GB | the requirements or lock files change |
+| 3. Code | `experiments/`, then `backend/scripts` and `backend/app` | under 1 MB | code or configs change |
+| 4. Version | commit SHA, as label `org.opencontainers.image.revision` and variable `GIT_COMMIT` | 0 | every commit |
+
+The image is 2.87 GB (the API image: 2.4 GB). Dependencies come before the code, so a code change reuses layer 2:
+on a laptop the first build took 10 minutes and a rebuild after a one-line change 1.5 seconds. Packages that the API
+also uses have the same version in both images (a test checks it). What is sent to Docker is an allow-list,
+[backend/Dockerfile.mlops.dockerignore](backend/Dockerfile.mlops.dockerignore).
+
+```bash
+docker image inspect legalease-mlops:local --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+docker history legalease-mlops:local        # size of each layer
+```
+
+Experiment runs made inside the container are tagged `git_commit: unknown`: `run_experiment.py` asks `git`, which
+the image does not contain. The commit is available in `GIT_COMMIT` for when the script reads it.
+
+### Run the jobs in the container
+
+`docker compose run` starts Prefect and Qdrant if needed. The data folder of your machine is mounted: the PDFs go in
+`data/raw/` (see [Run the demo](#run-the-demo)). Stop staging and prod first if memory is short: a job loads the
+embedding model (about 3 GB).
+
+```powershell
+$env:GIT_COMMIT = git rev-parse HEAD                      # optional: records the commit in the image
+docker compose --profile mlops build mlops
+
+# The flow once
+docker compose run --rm mlops python -m app.orchestration.flow run --config ../experiments/E1_hybrid_rag/config.yaml --force
+# The weekly schedule (Mondays 03:00 UTC), as a long-running service
+docker compose up -d mlops-serve
+# One experiment
+docker compose run --rm mlops python -m app.evaluation.run_experiment --config ../experiments/E1_hybrid_rag/config.yaml --dataset ../data/evaluation/seed.jsonl
+# The demo: 2 Completed and 2 Failed runs at http://localhost:4200
+docker compose run --rm mlops python -m app.orchestration.demo --config ../experiments/E1_hybrid_rag/config.yaml
+```
+
+- **The jobs index into the Docker Qdrant**, in the collection of the config. With E1 that is `legalease_e1`, the one
+  the dev API searches. To try something without touching it, give a copy of the config with another collection.
+- **MLflow is local** (volume `mlflow_data`), whatever `.env` says, because the flow registers and promotes models.
+  To use the team's DagsHub server on purpose, set `MLOPS_MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME` and
+  `MLFLOW_TRACKING_PASSWORD`.
+- Stopping `mlops-serve` does **not** pause its schedule: pause it in the Prefect UI (Deployments), or runs that came due
+  in the meantime may start when the service is up again.
+- `GROQ_API_KEY` (from `.env`) is only needed by configs with query rewriting or by evaluations with generation.
+- On Linux, the container user (id 10001) needs write access to `data/`.
+- The image runs **one Prefect task at a time** (`PREFECT_TASK_RUNNER_THREAD_POOL_MAX_WORKERS=1`). PDFs are parsed
+  as parallel tasks and PyMuPDF segfaults on Linux when threads open broken PDFs together: set the same variable when
+  running the flows on Linux outside Docker.
+
+After changing `requirements.txt`, `requirements.lock` or `requirements-mlops.txt`, regenerate the lock (PowerShell):
+
+```powershell
+docker run --rm -v "${PWD}/requirements.txt:/src/requirements.txt:ro" -v "${PWD}/requirements.lock:/src/requirements.lock:ro" -v "${PWD}/requirements-mlops.txt:/src/requirements-mlops.txt:ro" -v "${PWD}/requirements-mlops.lock:/out.lock" python:3.11-slim sh -c 'pip install -q -r /src/requirements-mlops.txt -c /src/requirements.lock && { grep -E ^[#-] /out.lock; pip freeze; } > /tmp/new && cat /tmp/new > /out.lock'
+```
+
 ## Monitoring and observability
 
 ### Prometheus and Grafana
