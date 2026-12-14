@@ -1,3 +1,33 @@
+# MLOps jobs (backend/Dockerfile.mlops). Only the variables listed here reach the containers, not the whole .env.
+x-mlops: &mlops
+  profiles: [mlops]
+  image: legalease-mlops:local
+  build:
+    context: .
+    dockerfile: backend/Dockerfile.mlops
+    args:
+      GIT_COMMIT: ${GIT_COMMIT:-unknown}
+  environment:
+    PREFECT_API_URL: http://prefect:4200/api
+    QDRANT_URL: http://qdrant:6333
+    GROQ_API_KEY: ${GROQ_API_KEY:-} # not needed with the E1 config
+    # Local by default, NOT the MLFLOW_TRACKING_URI of .env: the flow registers and promotes models, which on
+    # DagsHub changes what the team serves. Set MLOPS_MLFLOW_TRACKING_URI to do that on purpose.
+    MLFLOW_TRACKING_URI: ${MLOPS_MLFLOW_TRACKING_URI:-sqlite:////srv/backend/mlruns/mlflow.db}
+    MLFLOW_TRACKING_USERNAME: ${MLFLOW_TRACKING_USERNAME:-}
+    MLFLOW_TRACKING_PASSWORD: ${MLFLOW_TRACKING_PASSWORD:-}
+    HF_HUB_DISABLE_XET: "1"
+    DISABLE_SAFETENSORS_CONVERSION: "1"
+  volumes:
+    - hf_cache:/home/app/.cache/huggingface # the API's model cache
+    - mlflow_data:/srv/backend/mlruns # local MLflow runs, models and database
+    - ./data:/srv/data
+  depends_on:
+    prefect:
+      condition: service_healthy
+    qdrant:
+      condition: service_started
+
 services:
   qdrant:
     image: qdrant/qdrant:v1.20.0
@@ -63,7 +93,7 @@ services:
   # Prefect server and UI for the orchestration flows (backend/app/orchestration). The flows run on the host.
   # Off by default: docker compose up -d prefect
   prefect:
-    profiles: [prefect]
+    profiles: [prefect, mlops]
     image: prefecthq/prefect:3.9.5-python3.11 # same version as requirements-mlops.txt
     container_name: legalease-prefect
     command: prefect server start --host 0.0.0.0
@@ -81,6 +111,17 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
+    restart: unless-stopped
+
+  # One-off jobs: docker compose run --rm mlops python -m app.orchestration.flow run --config ...
+  mlops:
+    <<: *mlops
+
+  # Weekly re-indexing: docker compose up -d mlops-serve. The schedule shows in the Prefect UI under Deployments.
+  mlops-serve:
+    <<: *mlops
+    container_name: legalease-mlops-serve
+    command: python -m app.orchestration.flow serve --config ../experiments/E1_hybrid_rag/config.yaml
     restart: unless-stopped
 
   # MCP tools over streamable HTTP. Off by default: docker compose --profile mcp up -d --build mcp
@@ -182,3 +223,4 @@ volumes:
   alertmanager_data:
   grafana_data:
   prefect_data:
+  mlflow_data:

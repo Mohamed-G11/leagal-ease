@@ -1,0 +1,49 @@
+name: MLOps image
+
+# Builds backend/Dockerfile.mlops on pull requests that change what goes into its dependency layers.
+# Nothing is pushed: publishing happens in cd.yml, after the merge.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - backend/Dockerfile.mlops
+      - backend/Dockerfile.mlops.dockerignore
+      - requirements.txt
+      - requirements.lock
+      - requirements-mlops.txt
+      - requirements-mlops.lock
+      - .github/workflows/mlops-image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mlops-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: backend/Dockerfile.mlops
+          build-args: GIT_COMMIT=${{ github.sha }}
+          load: true
+          tags: legalease-mlops:ci
+          cache-from: type=gha,scope=mlops
+
+      - name: The jobs can be imported, as a non-root user, with CPU torch
+        run: |
+          docker run --rm legalease-mlops:ci python -c "
+          import os, torch, ragas, evidently
+          import app.orchestration.flow, app.orchestration.demo, app.evaluation.run_experiment
+          assert os.getuid() != 0 and torch.__version__.endswith('+cpu')
+          "

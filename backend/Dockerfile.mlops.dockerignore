@@ -1,0 +1,20 @@
+# Allow-list of backend/Dockerfile.mlops (the root .dockerignore belongs to the API image).
+# Only what that Dockerfile copies is sent to Docker, so .env and local data never are.
+*
+
+!requirements.txt
+!requirements.lock
+!requirements-mlops.txt
+!requirements-mlops.lock
+!backend/app/**
+!backend/scripts/**
+!experiments/**
+
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+**/*.db
+experiments/**/_demo_*
+# Legacy PDFs and datasets of the old Chroma pipeline.
+backend/app/rag/datasets

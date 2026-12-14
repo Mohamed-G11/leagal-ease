@@ -1,0 +1,44 @@
+# Image of the MLOps jobs: Prefect flows, MLflow experiments, registry scripts, RAGAS and Evidently tools.
+# The API has its own image (backend/Dockerfile).
+# Build from the repo root:  docker compose --profile mlops build mlops
+# What is sent to Docker: backend/Dockerfile.mlops.dockerignore
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    HF_HOME=/home/app/.cache/huggingface \
+    PREFECT_SERVER_ANALYTICS_ENABLED=false
+
+# Same user and id as the API image: they share the model cache volume.
+RUN useradd --create-home --uid 10001 app
+
+# Same layout as the repository: the flows use paths such as ../experiments and ../data.
+WORKDIR /srv/backend
+
+# Dependencies first, so that code changes do not reinstall them.
+COPY requirements.txt requirements.lock requirements-mlops.txt requirements-mlops.lock /srv/
+RUN pip install -r /srv/requirements-mlops.txt -c /srv/requirements-mlops.lock
+
+# The demo writes a temporary config next to the one it is given.
+COPY --chown=app:app experiments /srv/experiments
+COPY backend/scripts ./scripts
+COPY backend/app ./app
+
+# Where the jobs write: data (mounted from the host), local MLflow runs and models (volumes).
+RUN mkdir -p /srv/data mlruns "$HF_HOME" && chown app:app /srv/backend /srv/data mlruns && chown -R app:app /home/app/.cache
+
+# One Prefect task at a time. PyMuPDF segfaults on Linux when threads open broken PDFs together, and the flow
+# parses its PDFs as parallel tasks: without this, one bad file crashes the whole run.
+ENV PREFECT_TASK_RUNNER_THREAD_POOL_MAX_WORKERS=1
+
+# Last, so that a new commit does not rebuild anything above.
+ARG GIT_COMMIT=unknown
+ENV GIT_COMMIT=$GIT_COMMIT
+LABEL org.opencontainers.image.revision=$GIT_COMMIT
+
+USER app
+
+# No server and no health check: each job is a command given to `docker compose run`.
+CMD ["python", "-m", "app.orchestration.flow", "--help"]
