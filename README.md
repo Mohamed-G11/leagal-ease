@@ -12,14 +12,15 @@ University capstone project, AI Engineering course.
 
 - **Cited answers.** Each answer lists its sources (document, page, quoted passage), and abstains rather than guess.
 - **Retrieval experiments** selected by config: E0 dense, E1 hybrid (dense + BM25, the default), E2 advanced
-  (query rewriting, reranking, compression). E3 (agentic graph) is planned.
+  (query rewriting, reranking, compression), [E3](docs/README_E3.md) agentic graph in LangGraph on top of E2 (routing,
+  grading, one new search if nothing is relevant, citation check).
 - **Chat page** (`/chat`) with conversation history (search, rename, delete), citations, a confidence line, thumbs
   up/down, and right-to-left Arabic. A floating widget on other pages shares the conversations, and a separate
   welcome bot answers visitors who have no account.
 - **Procedure tracking:** step-by-step timelines, deadlines and reminders, document uploads, teammates, admin pages.
 - **Model registry:** the API serves the `champion` pipeline from MLflow and switches without a redeploy.
 - **MCP server:** the corpus as tools for any MCP client (demo with the MCP Inspector).
-- **Operations:** request log, user feedback, Prometheus metrics, Grafana dashboard, Langfuse traces, CI, image
+- **Operations:** request log, user feedback, Prometheus metrics, Grafana dashboard, email alerts, Langfuse traces, CI, image
   publishing, staging and prod environments with automatic rollback.
 
 ## Architecture
@@ -35,16 +36,14 @@ flowchart LR
         E0[E0 dense]
         E1["E1 hybrid<br/>(default)"]
         E2["E2 rewrite, rerank,<br/>compression"]
-        E3["E3 agentic graph<br/>(planned)"]
+        E3["E3 agentic graph<br/>(LangGraph)"]
     end
-    QD --> E0 & E1 & E2
-    QD -.-> E3
+    QD --> E0 & E1 & E2 & E3
 
     subgraph api[FastAPI]
-        PIPE[RAG pipeline] --> GEN[Generator]
+        PIPE["RAG pipeline<br/>or E3 agent"] --> GEN[Generator]
     end
-    E0 & E1 & E2 --> PIPE
-    E3 -.-> PIPE
+    E0 & E1 & E2 & E3 --> PIPE
     GEN <--> GROQ[["Groq LLM"]]
 
     FE["React frontend"] <--> api
@@ -60,7 +59,7 @@ flowchart LR
     GHCR -- "deploy script" --> ENV["staging, then prod"]
 ```
 
-Dashed lines are planned (E3). Deployment is described in [Deployment](#deployment).
+Deployment is described in [Deployment](#deployment).
 
 ## Quick start
 
@@ -118,7 +117,7 @@ Every port is bound to `127.0.0.1`: other machines on the network cannot reach t
 Everything runs on one machine, bound to `127.0.0.1`. Staging and prod have their own containers, PostgreSQL,
 Qdrant, uploads, database password and `SECRET_KEY`. They share the model cache (weights only) and, if you choose,
 the Groq key and the Langfuse project (traces are labelled `staging` or `prod`). Neither runs Prometheus,
-Grafana or MCP.
+Grafana or MCP: the dev Prometheus watches them ([Alerts](#alerts)).
 
 **Memory** (measured with E1, after one question). Each API uses about 0.85 GB of its own, plus 1.3 GB of model file
 that the system keeps in its file cache. Environments read that file from the same volume, so it should be loaded
@@ -378,7 +377,7 @@ The tools load with [`langchain-mcp-adapters`](https://github.com/langchain-ai/l
 a dependency of this project. Its 0.3.2 release needs `mcp<2` while the server uses `mcp` 2.x, so the client must have
 **its own virtual environment** (checked with 0.3.2, `mcp` 1.30.0, `langchain-core` 1.8.5):
 
-Until the team decides how E3 uses these tools: `langchain-mcp-adapters` 0.3.x requires `mcp<2`, so use a separate
+E3 does not use these tools. `langchain-mcp-adapters` 0.3.x requires `mcp<2`, so use a separate
 environment and connect over HTTP.
 
 ```python
@@ -420,6 +419,121 @@ answer rate and unanswered questions. If PostgreSQL is off or not migrated (`ale
 work and the server log says so. With Langfuse keys, timings and token counts are traced, **never the text**, whatever
 `LANGFUSE_CAPTURE_TEXT` says. MCP calls are not in the Prometheus metrics.
 
+## Orchestration with Prefect
+
+The flow `legalease-rag-pipeline` parses the PDFs, indexes them, evaluates retrieval and registers the model
+([docs/README_ORCHESTRATION.md](docs/README_ORCHESTRATION.md)). The flows run on your machine; Docker runs the
+Prefect server that records and shows their runs. It is off by default: nothing else needs it.
+
+```powershell
+docker compose up -d prefect        # UI: http://localhost:4200 (no login, this machine only)
+```
+
+Runs are kept in the `prefect_data` volume. `docker compose stop prefect` stops the server.
+
+### Run the demo
+
+It produces four runs: two Completed (the nominal run, then one that skips broken PDFs) and two Failed on purpose
+(quality gate, then too many broken PDFs). From the repository root, with the virtual environment active:
+
+```powershell
+pip install -r requirements-mlops.txt
+New-Item -ItemType Directory -Force data/raw
+Copy-Item backend/app/rag/datasets/docs/*.pdf data/raw/       # the corpus of data/evaluation/seed.jsonl
+
+cd backend
+$env:PREFECT_API_URL = "http://localhost:4200/api"
+$env:PYTHONUTF8 = "1"
+python -m app.orchestration.demo --config ../experiments/E1_hybrid_rag/config.yaml
+```
+
+Then open <http://localhost:4200> → **Runs**. Without `PREFECT_API_URL`, Prefect uses a temporary server and nothing
+appears there.
+
+- With E1 no Groq key is needed. It needs about 3 GB of free memory (stop staging and prod if short) and took about
+  6 minutes on a CPU-only laptop, with the embedding model (about 2.3 GB) already downloaded.
+- `../experiments/E2_advanced_rag/fast.yaml` also works with the demo: set `$env:GROQ_API_KEY` first (query
+  rewriting). It adds the reranker model, so it needs more memory and time.
+- The demo indexes into the local folder `backend/qdrant_local`, not the Docker Qdrant.
+- The first run **registers and promotes a model**. With the variables above it goes to the local file
+  `backend/mlflow.db`. If the shell also has the `MLFLOW_TRACKING_*` variables, it goes to the team's DagsHub
+  registry: do that only on purpose.
+
+## Docker images
+
+| Image | Built from | Contains | A new version differs by |
+|---|---|---|---|
+| `leagal-ease-api` | [backend/Dockerfile](backend/Dockerfile) | Python 3.11, runtime packages with CPU torch, `experiments/`, migrations, the API code | code, experiment configs, migrations, `requirements.lock` |
+| `leagal-ease-frontend` | [frontend/Dockerfile](frontend/Dockerfile) | nginx and the built React app | frontend code and npm packages |
+| `leagal-ease-mlops` | [backend/Dockerfile.mlops](backend/Dockerfile.mlops) | Everything the MLOps jobs need: the runtime packages plus Prefect, RAGAS and Evidently, `experiments/`, the code and scripts | code, experiment configs, `requirements-mlops.lock` |
+
+No image contains models, data or secrets. Models are downloaded at run time into the `hf_cache` volume, data is
+mounted, and keys are environment variables. CD publishes the three images to GHCR, tagged with the commit SHA.
+
+### The MLOps image, layer by layer
+
+It is the "training environment" of the project. Nothing fine-tunes model weights: training here means parsing,
+indexing, evaluating and registering the pipeline.
+
+| Layer | Contents | Size | Rebuilt when |
+|---|---|---|---|
+| 1. Base | `python:3.11-slim`, environment variables, user `app` (not root) | 0.13 GB | the base image is updated |
+| 2. Dependencies | `pip install` of `requirements-mlops.txt`, every version fixed by `requirements-mlops.lock` | 2.74 GB | the requirements or lock files change |
+| 3. Code | `experiments/`, then `backend/scripts` and `backend/app` | under 1 MB | code or configs change |
+| 4. Version | commit SHA, as label `org.opencontainers.image.revision` and variable `GIT_COMMIT` | 0 | every commit |
+
+The image is 2.87 GB (the API image: 2.4 GB). Dependencies come before the code, so a code change reuses layer 2:
+on a laptop the first build took 10 minutes and a rebuild after a one-line change 1.5 seconds. Packages that the API
+also uses have the same version in both images (a test checks it). What is sent to Docker is an allow-list,
+[backend/Dockerfile.mlops.dockerignore](backend/Dockerfile.mlops.dockerignore).
+
+```bash
+docker image inspect legalease-mlops:local --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+docker history legalease-mlops:local        # size of each layer
+```
+
+Experiment runs made inside the container are tagged `git_commit: unknown`: `run_experiment.py` asks `git`, which
+the image does not contain. The commit is available in `GIT_COMMIT` for when the script reads it.
+
+### Run the jobs in the container
+
+`docker compose run` starts Prefect and Qdrant if needed. The data folder of your machine is mounted: the PDFs go in
+`data/raw/` (see [Run the demo](#run-the-demo)). Stop staging and prod first if memory is short: a job loads the
+embedding model (about 3 GB).
+
+```powershell
+$env:GIT_COMMIT = git rev-parse HEAD                      # optional: records the commit in the image
+docker compose --profile mlops build mlops
+
+# The flow once
+docker compose run --rm mlops python -m app.orchestration.flow run --config ../experiments/E1_hybrid_rag/config.yaml --force
+# The weekly schedule (Mondays 03:00 UTC), as a long-running service
+docker compose up -d mlops-serve
+# One experiment
+docker compose run --rm mlops python -m app.evaluation.run_experiment --config ../experiments/E1_hybrid_rag/config.yaml --dataset ../data/evaluation/seed.jsonl
+# The demo: 2 Completed and 2 Failed runs at http://localhost:4200
+docker compose run --rm mlops python -m app.orchestration.demo --config ../experiments/E1_hybrid_rag/config.yaml
+```
+
+- **The jobs index into the Docker Qdrant**, in the collection of the config. With E1 that is `legalease_e1`, the one
+  the dev API searches. To try something without touching it, give a copy of the config with another collection.
+- **MLflow is local** (volume `mlflow_data`), whatever `.env` says, because the flow registers and promotes models.
+  To use the team's DagsHub server on purpose, set `MLOPS_MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME` and
+  `MLFLOW_TRACKING_PASSWORD`.
+- Stopping `mlops-serve` does **not** pause its schedule: pause it in the Prefect UI (Deployments), or runs that came due
+  in the meantime may start when the service is up again.
+- `GROQ_API_KEY` (from `.env`) is only needed by configs with query rewriting or by evaluations with generation.
+- On Linux, the container user (id 10001) needs write access to `data/`.
+- The image runs **one Prefect task at a time** (`PREFECT_TASK_RUNNER_THREAD_POOL_MAX_WORKERS=1`). PDFs are parsed
+  as parallel tasks and PyMuPDF segfaults on Linux when threads open broken PDFs together: set the same variable when
+  running the flows on Linux outside Docker.
+
+After changing `requirements.txt`, `requirements.lock` or `requirements-mlops.txt`, regenerate the lock (PowerShell):
+
+```powershell
+docker run --rm -v "${PWD}/requirements.txt:/src/requirements.txt:ro" -v "${PWD}/requirements.lock:/src/requirements.lock:ro" -v "${PWD}/requirements-mlops.txt:/src/requirements-mlops.txt:ro" -v "${PWD}/requirements-mlops.lock:/out.lock" python:3.11-slim sh -c 'pip install -q -r /src/requirements-mlops.txt -c /src/requirements.lock && { grep -E ^[#-] /out.lock; pip freeze; } > /tmp/new && cat /tmp/new > /out.lock'
+```
+
 ## Monitoring and observability
 
 ### Prometheus and Grafana
@@ -429,13 +543,110 @@ work and the server log says so. With Langfuse keys, timings and token counts ar
 | Metrics | `http://localhost:8000/metrics` | Served by the API |
 | Prometheus | `http://localhost:9090` | Scrapes the API every 15 s |
 | Grafana | `http://localhost:3000` | User `admin`. Dashboard "LegalEase API" in the LegalEase folder |
+| Alerts | `http://localhost:9090/alerts` | State of each alert rule |
+| Alertmanager | `http://localhost:9093` | Alerts being sent, silences |
 
 - The datasource and dashboard are provisioned from `monitoring/`. Edit the files, not the Grafana UI.
 - Grafana does not start without `GRAFANA_ADMIN_PASSWORD`, and keeps the password of its first start.
-- Chat metrics: `legalease_chat_requests_total{outcome="answered|abstained|error"}` and
-  `legalease_chat_duration_seconds`. The public bot is not counted.
 - CPU and memory are those of the API process only.
 - `/metrics` has **no authentication**. Do not expose port 8000 to the internet without blocking that path.
+- The dev Prometheus watches all three environments, told apart by the `env` label: dev, and staging and prod on
+  host ports 8100 and 8200. An environment that is not running shows no data. The dev stack must be up for any
+  alert to work. This relies on Docker Desktop: on Linux, ports published on `127.0.0.1` cannot be reached from a
+  container.
+
+### What is monitored
+
+| Metric | Meaning |
+|---|---|
+| `http_requests_total`, `http_request_duration_*` | Requests and latency per route and status |
+| `legalease_chat_requests_total{outcome,lang}` | Exchanges: `answered`, `abstained` or `error` |
+| `legalease_chat_duration_seconds` | Time spent in the RAG pipeline |
+| `legalease_chat_confidence{lang}` | Confidence shown with each answer |
+| `legalease_chat_citations_total`, `legalease_chat_verified_citations_total` | Quotes checked, and found in the cited passage |
+| `legalease_feedback_total{rating}` | Thumbs up and down (a changed rating counts again) |
+
+Only `/chat` and `/chat/stream` are counted: not the public bot, not MCP. `lang` is `fr`, `ar`, `en`, `darija` or
+`other`. Counters start again at zero when the API restarts; `ai_query_logs` keeps the history. Staging and prod
+report the quality metrics once an image that has them is deployed there.
+
+The **Model quality** row of the dashboard shows outcome shares, verified citations, confidence, ratings and
+languages. The empty **Data drift** row is for Evidently: drift metrics would join the ones above, with their rules
+in a new file in `monitoring/rules/`.
+
+### Alerts
+
+| Alert | Fires when | Default threshold |
+|---|---|---|
+| `ApiDown` | An API that answered in the last 24 h cannot be reached, for 1 min | |
+| `HighChatLatency` | 95th percentile of the chat latency over 5 min is too high, for 1 min | 30 s |
+| `HighChatErrorRate` | Share of failed exchanges over 10 min is too high, for 1 min | 10 % |
+| `HighAbstentionRate` | Share of abstentions over 10 min is too high, for 1 min | 40 % |
+| `LowVerifiedCitationRatio` | Share of quotes found in the cited passage over 10 min is too low, for 1 min | 70 % |
+
+On a CPU-only laptop real answers can take 25 s, hence the 30 s threshold. The latency alert fires after the 95th percentile has been too high for **1 minute**, a short duration chosen so that
+it can be shown in a demo. In real use, raise its `for:` in `alerts.yml` (for example to `5m`) so that a short slow
+spell does not send an email.
+
+The last three need at least 5 exchanges (for the last one, 5 answers) in the 10 minutes, so that one bad answer
+does not send an email. Thresholds are in [monitoring/rules/thresholds.yml](monitoring/rules/thresholds.yml); after
+a change run `docker compose restart prometheus`. Time windows and durations are in
+[monitoring/rules/alerts.yml](monitoring/rules/alerts.yml).
+
+**Why there is no alert on confidence.** With the default configuration (E1, no reranker) the confidence *is* the
+share of verified quotes, so the two alerts would always fire together. Confidence is on the dashboard only. With a
+reranker (E2 and later) it also reflects the retrieval score, and an alert on it would then be worth adding. Both
+numbers say that the quotes exist in the cited passages, not that the answer is right (see Known limitations).
+
+### Email notifications
+
+Alertmanager sends an email when an alert starts firing and another when it is resolved. Without the settings below,
+alerts are only shown in the web pages. With Gmail:
+
+1. Turn on 2-Step Verification: <https://myaccount.google.com/security>.
+2. Create an app password: <https://myaccount.google.com/apppasswords>, name it `LegalEase alerts`, and copy the
+   16 characters. Some school and company accounts do not offer this: use a personal account.
+3. `cp monitoring/alertmanager/smtp.env.example monitoring/alertmanager/smtp.env`
+4. In `smtp.env`, set `SMTP_USER` (the Gmail address), `SMTP_PASSWORD` (the app password) and `ALERT_EMAIL_TO`.
+5. `docker compose up -d alertmanager`. `docker compose logs alertmanager` says "Alerts are sent by email."
+
+`smtp.env` is ignored by git. Never commit it; delete the app password in your Google account to revoke it.
+
+### Test the alerts
+
+Start `docker compose up -d` and wait until `http://localhost:8000/health` is `ok`. The script creates a
+`demo-alerts-…` account and asks questions through the real API, so it uses your Groq quota. An alert shows as
+*pending*, then *firing* about one to two minutes later; the email follows within seconds.
+
+| Alert | Trigger | Back to normal |
+|---|---|---|
+| `ApiDown` | `docker compose stop api` | `docker compose start api` |
+| `HighChatErrorRate` | `docker compose -f docker-compose.yml -f monitoring/demo/compose.badkey.yml up -d api`, then `python backend/scripts/demo_alerts.py` | `docker compose up -d api` |
+| `HighAbstentionRate` | `python backend/scripts/demo_alerts.py --off-topic --count 10` | wait 10 min |
+| `HighChatLatency`, `LowVerifiedCitationRatio` | `docker compose -f docker-compose.yml -f monitoring/demo/compose.demo.yml up -d prometheus`, then `python backend/scripts/demo_alerts.py` | `docker compose up -d prometheus` |
+
+- Wait for `/health` to be `ok` again after restarting the API.
+- A ratio is computed over everything in the last 10 minutes: earlier good answers can keep it under the threshold.
+- The demo thresholds make latency and verified citations fire on normal answers. Go back to the real ones after.
+- Add `--rate up` or `--rate down` to fill the feedback panels.
+
+To remove the demo accounts and their chats from the dev database:
+
+```sql
+DELETE FROM ai_feedback   WHERE user_id IN (SELECT id FROM users WHERE username LIKE 'demo-alerts-%');
+DELETE FROM ai_query_logs WHERE user_id IN (SELECT id FROM users WHERE username LIKE 'demo-alerts-%');
+DELETE FROM users         WHERE username LIKE 'demo-alerts-%';
+```
+
+Run it with `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`.
+
+### Testing the rules
+
+The rules have unit tests, with made-up series and no running stack (PowerShell: `${PWD}` works as is):
+
+```bash
+docker run --rm --entrypoint promtool -v "${PWD}/monitoring:/m" -w /m prom/prometheus:v3.16.0 test rules tests/alerts_test.yml
+```
 
 ### Langfuse traces
 
@@ -531,24 +742,26 @@ pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126 --f
 | Hend | Data, DVC, RAGAS, Evidently |
 | Mohamed | Platform, CI/CD, monitoring |
 
-Not in the repository yet: the E3 agentic graph, Prefect flows, DVC data versioning, RAGAS evaluation and Evidently
+Not in the repository yet: DVC data versioning, RAGAS evaluation and Evidently
 reports (their packages are pinned).
 
 Component notes: [E0](docs/README_E0.md), [E1](docs/README_E1.md), [E2](docs/README_E2.md),
+[E3](docs/README_E3.md),
 [model registry](docs/README_REGISTRY.md).
 
 ## Links
 
 - DagsHub (experiments and model registry): _to be added_
-- Prefect: _to be added_
+- Prefect: local only, `http://localhost:4200` (see Orchestration with Prefect)
 - Grafana: _to be added_ (local: `http://localhost:3000`)
 
 ## Known limitations
 
 **Answers**
 - The answer's `[n]` markers are not part of the shared `Citation` schema. The API derives each citation's number from
-  the order of the retrieved chunks, which holds for the current pipeline; a pipeline that retrieves differently
-  (such as a future E3) would give citations without a number, and the widget then removes the markers.
+  the order of the retrieved chunks. With E3, an article fetched because another passage refers to it is not in that
+  list: its citation gets no number (the widget then removes the markers) and counts as unverified, which lowers
+  `verified_citations_count` and the verified-citation metric.
 - The confidence shown measures whether the quotes are found in the cited passages, not whether those passages
   answer the question: a wrong answer can show 100%. It is an indicator, not a probability.
 - `verified_citations_count` and the confidence can overstate: when the model gives no quote, `parse_answer` uses the

@@ -109,3 +109,17 @@ def test_non_transient_error_is_not_retried(project, monkeypatch):
     monkeypatch.setattr(steps, "register", bad)
     state = fl.legalease_pipeline(**project, return_state=True)
     assert state.is_failed() and calls["n"] == 1
+
+
+def test_missing_groq_key_fails_before_indexing(project, monkeypatch, tmp_path):
+    from pathlib import Path
+
+    cfg_path = Path(project["config"])
+    cfg_path.write_text(cfg_path.read_text(encoding="utf-8") + "query_transform: {enabled: true}\n", encoding="utf-8")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    called = {"embedder": 0}
+    monkeypatch.setattr(fl, "make_embedder", lambda cfg: called.__setitem__("embedder", 1) or FakeEmbedder())
+    state = fl.legalease_pipeline(**project, return_state=True)
+    assert state.is_failed() and called["embedder"] == 0  # nothing heavy was started
+    with pytest.raises(steps.ConfigError, match="GROQ_API_KEY"):
+        state.result()

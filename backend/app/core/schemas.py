@@ -41,6 +41,10 @@ class Answer(BaseModel):
     lang: Lang
     # best reranker probability of the chunks sent to the LLM (E2+ only, None otherwise)
     retrieval_score: float | None = None
+    # The chunks the generator numbered [1], [2]... in its prompt, in that order: what citations
+    # point to. Set by the generator, so it is exact for every pipeline (E3 included: after grading
+    # and followed article references). Kept out of model_dump() / API JSON: internal use only.
+    context: list[ScoredChunk] = Field(default_factory=list, exclude=True)
 
 
 class ChatTurn(BaseModel):

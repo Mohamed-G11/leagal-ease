@@ -1,6 +1,6 @@
 """LegalEase pipeline orchestrated with Prefect (W5.3, validation criterion 5).
 
-    check corpus ─► load embedder ─► parse each PDF (one task per file) ─► index ─► evaluate
+    preflight ─► check corpus ─► load embedder ─► parse each PDF (one task per file) ─► index ─► evaluate
         │ unchanged                     │ failed files: logged, skipped          │ MLflow run
         ▼                               ▼ too many failed: flow fails            ▼
      skipped                    failure table (artifact)              quality gate ─► register ─► promote
@@ -67,6 +67,11 @@ def make_retriever(cfg: ExperimentConfig, embedder, client):
 
 
 # ------------------------------------------------------------------ tasks
+@task(name="preflight", timeout_seconds=60, cache_policy=NO_CACHE)
+def preflight(cfg: ExperimentConfig, config_path: Path, pdf_dir: Path, dataset: Path, generation: bool) -> None:
+    steps.preflight(cfg, config_path, pdf_dir, dataset, generation)  # ConfigError: never retried
+
+
 @task(name="check-corpus", timeout_seconds=300, cache_policy=NO_CACHE)
 def check_corpus(pdf_dir: Path, state_file: Path, collection: str) -> tuple[bool, str]:
     return steps.corpus_changed(pdf_dir, state_file, collection)
@@ -78,8 +83,10 @@ def load_embedder(cfg: ExperimentConfig):
     return make_embedder(cfg)  # first run downloads BGE-M3 (~2.3 GB): network errors are retried
 
 
+# No timeout here: mapped tasks run in worker threads, where Prefect cannot interrupt them
+# (it only warns). Parsing one PDF takes about a second; the heavy steps below keep their timeouts.
 @task(name="parse-document", task_run_name="parse-{pdf.name}", retries=1, retry_delay_seconds=2,
-      retry_condition_fn=retry_if_transient, timeout_seconds=300, cache_policy=NO_CACHE)
+      retry_condition_fn=retry_if_transient, cache_policy=NO_CACHE)
 def parse_document(pdf: Path, cfg: ExperimentConfig, embedder):
     return steps.parse_document(pdf, cfg, embedder.count_tokens)
 
@@ -136,6 +143,7 @@ def legalease_pipeline(
     config_path, pdf_path, state_path = Path(config), Path(pdf_dir), Path(state_file)
     cfg = load_config(config_path)
     log.info("Config %s, collection %s", cfg.name, cfg.qdrant.collection)
+    preflight(cfg, config_path, pdf_path, Path(dataset), generation)  # fails in seconds if a key is missing
 
     # 1. Continuous training trigger: nothing to do if the corpus did not change
     changed, fingerprint = check_corpus(pdf_path, state_path, cfg.qdrant.collection)

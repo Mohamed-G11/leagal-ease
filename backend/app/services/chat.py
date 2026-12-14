@@ -15,7 +15,7 @@ from app.core.experiment_config import LLMConfig
 from app.core.schemas import Answer, ChatTurn
 from app.generation.confidence import quote_in_chunk
 from app.models.chat import ChatConversation, ChatMessage, MessageRole
-from app.monitoring import chat_duration, chat_requests
+from app.monitoring import chat_duration, chat_requests, lang_label, record_answer
 from app.schemas.chat import ChatOut
 from app.services.rag import rag_service, retrieved_chunks
 
@@ -121,10 +121,16 @@ def record_public_request(db: Session, question: str, lang: str, status: str, la
     )
 
 
+def _numbered_sources(answer: Answer) -> tuple:
+    """The chunks the generator numbered, in order. answer.context is exact for every pipeline
+    (E3: after grading and followed references); the recorded retrieval is the fallback."""
+    return tuple(answer.context) or retrieved_chunks.get()
+
+
 def numbered_citations(answer: Answer) -> list[dict]:
-    """Each citation with the [n] the answer text uses for it: its position among the retrieved chunks."""
+    """Each citation with the [n] the answer text uses for it: its position among the numbered sources."""
     numbers = {}
-    for number, scored in enumerate(retrieved_chunks.get(), 1):
+    for number, scored in enumerate(_numbered_sources(answer), 1):
         numbers.setdefault(scored.chunk.chunk_id, number)
     return [{**c.model_dump(), "number": numbers.get(c.chunk_id)} for c in answer.citations]
 
@@ -133,7 +139,7 @@ def verified_citations(answer: Answer) -> int | None:
     """How many quotes really appear in the chunk they cite. None when the chunks are not known."""
     if not answer.citations:
         return 0
-    texts = {scored.chunk.chunk_id: scored.chunk.text for scored in retrieved_chunks.get()}
+    texts = {scored.chunk.chunk_id: scored.chunk.text for scored in _numbered_sources(answer)}
     if not texts:
         return None
     return sum(quote_in_chunk(c.quote, texts.get(c.chunk_id, "")) for c in answer.citations)
@@ -166,7 +172,7 @@ def _answer(
             history = load_history(db, conv_id, question_id, history_limit(pipeline))
             answer = pipeline.answer(message, history=history)
     except Exception as exc:
-        chat_requests.labels(outcome="error").inc()
+        chat_requests.labels(outcome="error", lang=lang_label(lang)).inc()
         error = _to_api_error(exc)
         if error is not exc:
             logger.exception("RAG pipeline failed in conversation %s", conv_id)
@@ -185,8 +191,9 @@ def _answer(
         raise APIError(error.status_code, error.code, error.detail, details) from exc
 
     latency_ms = round((time.perf_counter() - started) * 1000)
-    chat_requests.labels(outcome=answer.status).inc()
     citations = numbered_citations(answer)
+    verified = verified_citations(answer)
+    record_answer(answer.lang, answer.status, answer.confidence, len(answer.citations), verified)
     message_id = save_message(
         db, conv_id, MessageRole.assistant, answer.answer,
         status="abstained" if answer.status == "abstained" else "ok",
@@ -197,7 +204,7 @@ def _answer(
         db, question=message, lang=answer.lang, user_id=user_id, endpoint=endpoint,
         answered=answer.status == "answered", status=answer.status, citations_count=len(answer.citations),
         latency_ms=latency_ms, reranker_score=answer.retrieval_score,
-        verified_citations_count=verified_citations(answer), message_id=message_id,
+        verified_citations_count=verified, message_id=message_id,
     )
     trace.update(output=tracing.text(answer.answer), metadata={
         "status": answer.status, "citations_count": len(answer.citations), "message_id": message_id,
