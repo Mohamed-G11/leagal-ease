@@ -1,5 +1,25 @@
 # LegalEase RAGAS demonstration
 
+## Standalone three-example demo
+
+The [small demo notebook](https://colab.research.google.com/github/Mohamed-G11/leagal-ease/blob/feat/corpus-drift/RAGAS_Small_Demo.ipynb)
+uses three hand-written examples and is not an E0/E1/E2 evaluation. It only
+requires the `GROQ_API_KEY` Colab Secret and exports a ZIP of actual results.
+To upload a downloaded ZIP to the dedicated DagsHub MLflow experiment, use:
+
+```powershell
+python backend/scripts/upload_ragas_demo.py <path-to-zip> --env-file <path-to-local-env>
+```
+
+The local env file supplies `MLFLOW_TRACKING_USERNAME` and
+`MLFLOW_TRACKING_PASSWORD`; do not commit it. The uploader logs the dataset,
+available question scores and averages, source files and chart, and verifies
+the uploaded metrics and artifacts. If the original run recorded its evaluated
+Git revision and duration, provide `--evaluation-git-commit` and
+`--evaluation-duration-seconds`. Otherwise these are recorded as unavailable,
+not inferred from the current checkout. Model settings are identified as
+inferred from the demo notebook when the archive does not record them.
+
 ## Evaluation overview
 
 The full evaluation uses the same questions and corpus for three retrieval
