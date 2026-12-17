@@ -1,5 +1,41 @@
 # Hend integration validation
 
+## RAGAS continuation, 2026-12-17
+
+The runner supports four RAGAS 0.4.4 metrics and separate retrieval, generation
+and end-to-end wall times. E0, E1 and E2 have matching `hend-evaluation.yaml`
+configs and share an index, generator, embedding and judge. E0 uses dense
+retrieval, E1 hybrid retrieval, and E2 adds rewriting, reranking and compression.
+Answer relevancy reuses the BGE-M3 embedding model. E2 retrieval time includes
+rewriting, reranking and compression. Model loading and judging are excluded from
+latencies. Compare the same completed IDs under similar runtime conditions.
+
+Use the commands below for each configuration, with distinct output folders and
+the same verified index fingerprint. Replace `dev_ids.json` with `all_ids.json`
+and use new output folders for the full dataset. Runner version 2 refuses older
+checkpoints because metric and timing definitions changed. Unanswerable cases
+are excluded from RAGAS scores and require separate abstention assessment.
+
+```powershell
+cd backend
+python -m app.evaluation.ragas_live --config ../experiments/E0_naive_rag/hend-evaluation.yaml --dataset ../data/sprint4-evaluation/seed.jsonl --ids ../experiments/E1_hybrid_rag/dev_ids.json --output ../eval_output_2/e0-ragas-v2 --corpus-fingerprint $env:LEGALEASE_INDEX_FINGERPRINT
+python -m app.evaluation.ragas_report ../eval_output_2/e0-ragas-v2
+```
+
+The dataset has 100 unique IDs, 80 answerable cases and nonempty references for
+those 80. This structural check does not establish legal correctness; mapping
+candidates and citations require human review. The 16-case subset is diagnostic,
+not representative or blinded.
+
+On 17 December the isolated Docker Qdrant was started and reported no
+collections. The host had approximately 0.74 GiB available after Docker startup.
+No compatible index was found there, and no new ingestion or live evaluation
+was performed under that memory constraint. Offline RAGAS tests use a fake judge
+and embeddings and are not evaluation scores. The earlier Colab notebook is an
+unexecuted starting point and needs adaptation for E0 and version 2 outputs. No
+usable authorized cloud runtime was available in this session. No E0/E1/E2
+RAGAS comparison is claimed.
+
 ## Colab continuation, 2026-12-14
 
 `LegalEase_Final_Validation.ipynb` prepares a high-RAM Colab runtime, restores

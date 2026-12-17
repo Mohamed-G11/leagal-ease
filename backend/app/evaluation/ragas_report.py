@@ -12,7 +12,7 @@ def summarize(folder):
     rows = [json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json")
             if p.name != "manifest.json"]
     scores = {}
-    for metric in ("faithfulness", "context_precision", "context_recall"):
+    for metric in ("faithfulness", "answer_relevancy", "context_precision", "context_recall"):
         values = [r.get("scores", {}).get(metric) for r in rows]
         values = [v for v in values if v is not None]
         if values:
@@ -23,10 +23,14 @@ def summarize(folder):
     latencies = [r["latency_ms"] for r in rows if "latency_ms" in r]
     if latencies:
         scores["latency_mean_ms"] = statistics.mean(latencies)
+    for name in ("retrieval_ms", "generation_ms"):
+        values = [r[name] for r in rows if name in r]
+        if values:
+            scores[f"{name}_mean"] = statistics.mean(values)
     total = manifest.get("subset_size", 0)
     if total:
         done = sum("excluded_reason" in r or all(r.get("scores", {}).get(k) is not None
-                   for k in ("faithfulness", "context_precision", "context_recall")) for r in rows)
+                   for k in ("faithfulness", "answer_relevancy", "context_precision", "context_recall")) for r in rows)
         scores["completion_rate"] = done / total
     return manifest, scores
 
