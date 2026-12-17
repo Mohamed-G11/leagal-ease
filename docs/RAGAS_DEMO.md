@@ -1,52 +1,45 @@
-# Démo RAGAS — LegalEase
+# LegalEase RAGAS demonstration
 
-## Chnoua naamlou?
+## Evaluation overview
 
-Naatiw nafs les questions lel trois versions: **E0** tlawej b dense embeddings,
-**E1** tzid BM25, w **E2** tzid réécriture, reranking w compression. Kolhom
-yestaamlou nafs corpus, modèle de réponse w juge. Naamlou 16 questions fixes
-en premier; hedhi démo diagnostique, moch échantillon représentatif.
+The full evaluation uses the same questions and corpus for three retrieval
+strategies: **E0** uses dense embeddings, **E1** adds BM25, and **E2** adds query
+rewriting, reranking and compression. The strategies share the generator and
+judge. The fixed 16-question subset runs first; it is a diagnostic sample, not
+a representative benchmark.
 
-RAGAS yhasseb **faithfulness** (est-ce que la réponse suit les passages),
-**answer relevancy** (est-ce qu'elle répond à la question), **context precision**
-(pertinence des passages) w **context recall** (couverture de la réponse de
-référence). Zeda nqissou temps de recherche, génération w réponse complète.
-Ces scores automatisés ne prouvent pas la justesse juridique: les références et
-les sources doivent être vérifiées par une personne compétente.
+RAGAS measures **faithfulness** (whether the answer is supported by the
+contexts), **answer relevancy** (whether the answer addresses the question),
+**context precision** (the relevance of retrieved contexts), and **context
+recall** (how well the contexts cover the reference answer). The evaluation
+also records retrieval, generation and total response times. Automated scores
+do not establish legal correctness; qualified reviewers must assess the
+references and sources.
 
-## Lancer la démo
+## Run the full evaluation
 
-1. Ouvrir [le notebook dans Colab](https://colab.research.google.com/github/Mohamed-G11/leagal-ease/blob/feat/corpus-drift/LegalEase_Final_Validation.ipynb).
-2. Choisir **Runtime → Change runtime type → GPU**. Dans Secrets, créer et
-   autoriser `GROQ_API_KEY`, `DAGSHUB_USERNAME` et `DAGSHUB_TOKEN`. Le token
-   DagsHub doit accéder au stockage DVC et à l'expérience MLflow du projet.
-3. Sélectionner **Runtime → Run all**. Garder la session ouverte. Le notebook
-   clone la branche, installe les dépendances, télécharge les données, démarre
-   Qdrant isolé, indexe les PDF une fois avec BGE-M3 et lance E0, E1 puis E2.
-4. Montrer le tableau et les graphiques, puis le run dans l'expérience DagsHub
-   MLflow `legalease-rag`. Télécharger le ZIP proposé. Il contient des réponses
-   et des passages: vérifier son contenu avant de le partager.
+1. Open [the full evaluation notebook in Colab](https://colab.research.google.com/github/Mohamed-G11/leagal-ease/blob/feat/corpus-drift/LegalEase_Final_Validation.ipynb).
+2. Select **Runtime → Change runtime type → GPU**. Create and enable the Colab
+   Secrets `GROQ_API_KEY`, `DAGSHUB_USERNAME` and `DAGSHUB_TOKEN`. The DagsHub
+   token must have access to the project's DVC storage and MLflow experiment.
+3. Select **Runtime → Run all** and keep the session open. The notebook clones
+   the branch, installs dependencies, retrieves the data, starts an isolated
+   Qdrant instance, indexes the PDFs once with BGE-M3 and runs E0, E1 and E2.
+4. Review the table, charts and run in the DagsHub MLflow experiment
+   `legalease-rag`. Download the ZIP when prompted. It contains answers and
+   passages, so inspect it before sharing.
 
-Le tableau utilise uniquement les mêmes questions notées sur les trois systèmes.
-Comparer `complete_or_excluded` à `expected_cases`: si les nombres diffèrent,
-les résultats sont **partiels**. `paired_scored_cases` indique combien de
-questions entrent dans la moyenne commune. Les questions sans réponse de
-référence utilisable sont exclues des scores; leur abstention demande une revue
-séparée. Si Groq atteint son quota, attendre son renouvellement et relancer la
-cellule d'évaluation dans la même session; les checkpoints reprennent le travail.
-Relancer ensuite les cellules de comparaison, MLflow et téléchargement.
+The comparison table uses only questions scored across all three systems.
+Compare `complete_or_excluded` with `expected_cases`: if they differ, the
+results are **partial**. `paired_scored_cases` is the number of questions in
+the shared averages. Questions without a usable reference answer are excluded
+from RAGAS scores and require separate abstention review. If Groq reaches its
+quota, wait for the quota to reset and rerun the evaluation cell in the same
+session. The checkpoints allow the work to resume. Then rerun the comparison,
+MLflow and download cells.
 
-Pour les 100 questions après la démo, modifier `IDS_FILE` en
-`ROOT / "experiments/E1_hybrid_rag/all_ids.json"` et choisir un nouveau
-`OUTPUT_PREFIX`, puis relancer à partir de cette cellule. Le temps et le quota
-nécessaires peuvent être considérables. Le runtime Colab est temporaire: un
-nouveau runtime impose un nouvel index et ne récupère pas automatiquement les
-checkpoints téléchargés.
-
-## Présentation orale
-
-« Houni nafs les questions w nafs les documents pour E0, E1 et E2. Nchoufou
-qualité de la réponse, qualité des passages w temps de réponse. Les moyennes
-comparent uniquement les mêmes questions effectivement notées. Si l'exécution
-est partielle, nqoulou clairement le nombre de cas et ma nclaimiwch résultat
-complet. Les scores RAGAS sont une aide, pas une validation juridique. »
+To run all 100 questions after the diagnostic subset, change `IDS_FILE` to
+`ROOT / "experiments/E1_hybrid_rag/all_ids.json"`, select a new `OUTPUT_PREFIX`,
+and rerun from that cell. The required time and quota may be substantial. Colab
+runtimes are temporary: a new runtime requires a new index and does not restore
+downloaded checkpoints automatically.
