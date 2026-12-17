@@ -161,7 +161,7 @@ async def run(args):
             except Exception:  # Stop rather than repeat successful requests or leak exception details.
                 write_json(path, record)
                 print(f"Stopped while scoring {question_id}; saved checkpoint. Resume later.")
-                return
+                raise RuntimeError("Scoring failed; checkpoint saved") from None
             write_json(path, record)
         print(f"Completed {question_id}")
 

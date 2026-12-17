@@ -31,8 +31,9 @@ On 17 December the isolated Docker Qdrant was started and reported no
 collections. The host had approximately 0.74 GiB available after Docker startup.
 No compatible index was found there, and no new ingestion or live evaluation
 was performed under that memory constraint. Offline RAGAS tests use a fake judge
-and embeddings and are not evaluation scores. The earlier Colab notebook is an
-unexecuted starting point and needs adaptation for E0 and version 2 outputs. No
+and embeddings and are not evaluation scores. The Colab notebook has since been
+updated for E0, version 2 metrics, paired comparisons and MLflow, but has not
+been executed in a Colab runtime. See `docs/RAGAS_DEMO.md` for launch steps. No
 usable authorized cloud runtime was available in this session. No E0/E1/E2
 RAGAS comparison is claimed.
 
