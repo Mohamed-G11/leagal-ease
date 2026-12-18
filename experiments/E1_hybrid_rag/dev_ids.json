@@ -1,0 +1,5 @@
+{
+  "purpose": "Fixed development subset; all other dataset questions are held out from configuration selection.",
+  "selection": "Selected from question identifiers and dataset metadata, spread across the ordered dataset, with Arabic, Darija, French, answerable and unanswerable examples and compound provisions represented. Two selected cases had already been inspected during the partial baseline, so this is not a blinded selection. It is a diagnostic convenience sample, not a representative estimate of population performance.",
+  "ids": ["tn-001", "tn-006", "tn-012", "tn-019", "tn-029", "tn-038", "tn-047", "tn-056", "tn-063", "tn-074", "tn-075", "tn-077", "tn-082", "tn-089", "tn-096", "tn-100"]
+}
