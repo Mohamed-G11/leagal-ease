@@ -48,6 +48,14 @@ qdrant_local/
 mlflow.db
 data/raw/
 
+# Deployment record and database backups (deploy/deploy.py)
+deploy/state/
+deploy/backups/
+
+# Local evaluation checkpoints and optional MLOps environment
+/eval_output_2/
+/.venv-mlops/
+
 # Prefect flow state and demo corpora
 data/.index_state*.json
 data/raw_demo_*/

@@ -8,6 +8,7 @@ Run:
         --config ../experiments/E0_naive_rag/config.yaml
 """
 import argparse
+import csv
 import re
 import unicodedata
 from collections.abc import Callable
@@ -22,6 +23,31 @@ from app.core.schemas import Chunk
 ARABIC = re.compile(r"[؀-ۿ]")
 FRENCH_HINTS = {" le ", " la ", " les ", " des ", " du ", " et ", " article ", " pour ", " dans "}
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?؟;:])\s+|\n{2,}")
+ARTICLE_HEADING = re.compile(
+    r"^[ \t]*("
+    r"(?:Article|Art\.)[ \t\r\n]+"
+    r"(?:premier|\d+(?:er)?)"
+    r"(?:[ \t]*-[ \t]*\d+)?"
+    r"(?:[ \t]+(?:bis|ter|quater|quinquies|sexies|septies))?"
+    r"|الفصل[ \t\r\n]*(?:الأول|[0-9٠-٩]+(?:[ \t\r\n]*-[ \t\r\n]*[0-9٠-٩]+)?)"
+    r"(?:[ \t\r\n]+(?:مكرر|ثالثا|رابعا|خامسا|سادسا))?"
+    r")(?=[ \t]*(?:[-–.—:ـ]|\(|\n|$|premier\s+alinéa)|[ \t\r\n]*\)[ \t\r\n]*جديد)",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def section_parts(text: str):
+    """Split a page on legal article headings, retaining unheaded material."""
+    text = unicodedata.normalize("NFKC", text)
+    matches = list(ARTICLE_HEADING.finditer(text))
+    if not matches:
+        return [(None, text)]
+    parts = [(None, text[:matches[0].start()])]
+    for i, match in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        parts.append((" ".join(match.group(1).split()), text[match.start():end]))
+    return parts
+
 
 
 def slugify(name: str) -> str:
@@ -47,7 +73,8 @@ def clean(text: str) -> str:
     return text.strip()
 
 
-def chunk_text(text: str, max_tokens: int, overlap: int, count: Callable[[str], int]) -> list[str]:
+def chunk_text(text: str, max_tokens: int, overlap: int, count: Callable[[str], int],
+               min_length: int = 50) -> list[str]:
     """Greedy sentence packing; overlap = trailing sentences carried to the next chunk."""
     sentences = [s.strip() for s in SENTENCE_SPLIT.split(text) if s and s.strip()]
     chunks, current, current_tokens = [], [], 0
@@ -68,10 +95,27 @@ def chunk_text(text: str, max_tokens: int, overlap: int, count: Callable[[str], 
         current_tokens += n
     if current:
         chunks.append(" ".join(current))
-    return [c for c in chunks if len(c) > 50]
+    return [c for c in chunks if len(c) > min_length]
 
 
-def pdf_to_chunks(pdf_path: Path, cfg: ExperimentConfig, count: Callable[[str], int]) -> list[Chunk]:
+def load_provenance(path: Path) -> dict[str, dict]:
+    """Read the source inventory without guessing provenance for missing files."""
+    result = {}
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        for row in csv.DictReader(stream):
+            name = row.get("file_name")
+            if not name:
+                continue
+            metadata = {key: row[value] for key, value in
+                        (("source_url", "source"), ("source_title", "title")) if row.get(value)}
+            if name in result and result[name] != metadata:
+                raise ValueError(f"Conflicting provenance for {name}")
+            result[name] = metadata
+    return result
+
+
+def pdf_to_chunks(pdf_path: Path, cfg: ExperimentConfig, count: Callable[[str], int],
+                  provenance: dict | None = None) -> list[Chunk]:
     doc_id = slugify(pdf_path.name)
     chunks: list[Chunk] = []
     with pymupdf.open(pdf_path) as doc:
@@ -80,24 +124,28 @@ def pdf_to_chunks(pdf_path: Path, cfg: ExperimentConfig, count: Callable[[str], 
             if len(text) < 50:
                 continue  # empty or scanned page (OCR comes later)
             lang = detect_lang(text)
-            for i, piece in enumerate(
-                chunk_text(text, cfg.chunking.max_tokens, cfg.chunking.overlap_tokens, count)
-            ):
-                chunks.append(
-                    Chunk(
-                        chunk_id=f"{doc_id}_p{page_index + 1}_{i}",
-                        doc_id=doc_id,
-                        doc_title=pdf_path.stem,
-                        page=page_index + 1,
-                        lang=lang,
-                        text=piece,
-                        metadata={"source_file": pdf_path.name},
+            i = 0
+            for section, body in section_parts(text):
+                for piece in chunk_text(body, cfg.chunking.max_tokens, cfg.chunking.overlap_tokens,
+                                        count, min_length=0):
+                    chunks.append(
+                        Chunk(
+                            chunk_id=f"{doc_id}_p{page_index + 1}_{i}",
+                            doc_id=doc_id,
+                            doc_title=pdf_path.stem,
+                            page=page_index + 1,
+                            section=section,
+                            lang=lang,
+                            text=piece,
+                            metadata={"source_file": pdf_path.name, **(provenance or {})},
+                        )
                     )
-                )
+                    i += 1
     return chunks
 
 
-def ingest(pdf_dir: Path, cfg: ExperimentConfig, embedder=None, recreate: bool = False) -> int:
+def ingest(pdf_dir: Path, cfg: ExperimentConfig, embedder=None, recreate: bool = False,
+           inventory: Path | None = None) -> int:
     """Index the PDFs of pdf_dir.
 
     recreate=False (default): create the collection if missing, otherwise upsert into it. Point ids
@@ -111,9 +159,11 @@ def ingest(pdf_dir: Path, cfg: ExperimentConfig, embedder=None, recreate: bool =
     if not pdfs:
         raise FileNotFoundError(f"No PDF found in {pdf_dir}")
 
+    provenance = load_provenance(inventory) if inventory else {}
     all_chunks: list[Chunk] = []
     for pdf in pdfs:
-        chunks = pdf_to_chunks(pdf, cfg, embedder.count_tokens)
+        chunks = (pdf_to_chunks(pdf, cfg, embedder.count_tokens, provenance.get(pdf.name))
+                  if inventory else pdf_to_chunks(pdf, cfg, embedder.count_tokens))
         print(f"  {pdf.name}: {len(chunks)} chunks")
         all_chunks.extend(chunks)
     n, status = index_chunks(all_chunks, cfg, embedder, recreate=recreate)
@@ -156,7 +206,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--pdf-dir", type=Path, required=True)
     parser.add_argument("--config", type=Path, default=Path("../experiments/E0_naive_rag/config.yaml"))
+    parser.add_argument("--inventory", type=Path, help="CSV of PDF filenames, source URLs and titles")
     parser.add_argument("--recreate", action="store_true",
                         help="drop the collection first (needed after changing the embedding model or chunking)")
     args = parser.parse_args()
-    ingest(args.pdf_dir, load_config(args.config), recreate=args.recreate)
+    ingest(args.pdf_dir, load_config(args.config), recreate=args.recreate, inventory=args.inventory)
